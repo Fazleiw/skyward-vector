@@ -394,7 +394,10 @@ export function createCockpit(spec, model) {
   add(box(W * 0.96, 0.08, 0.42, mats.glare), 0, glareY + 0.04, panelZ + 0.12);
   add(box(W * 0.96, D.floor + 0.5 - D.floor, 0.5, mats.panel), 0, D.floor + 0.25, panelZ - 0.1);
   const slant = Math.atan2(0.35, headerY - glareY);
-  const posts = c.canopy ? [] : glassCockpit ? [-W * 0.46, -W * 0.16, 0, W * 0.16, W * 0.46] : [-W * 0.46, 0, W * 0.46];
+  // Windscreen posts. These sit on the deck's own frame, never on the pilot's eye line: a post at
+  // -W*0.16 would stand 7 cm in front of the left seat and blank the approach, so a glass deck
+  // carries the outer frames and the centre post only, and a canopy carries none at all.
+  const posts = c.canopy ? [] : glassCockpit ? [-W * 0.46, 0, W * 0.46] : [-W * 0.46, W * 0.46];
   for (const x of posts) add(box(0.07, headerY - glareY + 0.1, 0.07, mats.glare), x, (headerY + glareY) / 2, panelZ + 0.05, -slant);
   if (!c.canopy) {
     add(box(W, 0.12, 0.6, mats.glare), 0, headerY + 0.04, panelZ + 0.3);
