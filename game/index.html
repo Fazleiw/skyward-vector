@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Skyward Vector</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0d1620; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  #view { z-index: 0; }
+  #hud { z-index: 1; pointer-events: none; }
+  #boot {
+    position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 3;
+    font: 600 13px/1.4 ui-monospace, Menlo, Consolas, monospace; letter-spacing: 0.08em;
+    color: #b8f5d4; background: rgba(6, 14, 20, 0.72); padding: 6px 14px; border-radius: 3px;
+    white-space: pre; pointer-events: none;
+  }
+  #boot.error { color: #ffb0a0; background: rgba(40, 8, 6, 0.85); }
+  #boot.hidden { display: none; }
+  #hangar {
+    position: fixed; inset: 0; z-index: 2; display: none; pointer-events: none;
+    font: 13px/1.35 ui-monospace, Menlo, Consolas, monospace; color: #dff7ea;
+  }
+  #hangar button { font: inherit; color: inherit; cursor: pointer; pointer-events: auto; text-align: left; }
+  .hg-title { position: absolute; left: 28px; top: 22px; }
+  .hg-title b { display: block; font-size: 30px; letter-spacing: 0.18em; color: #ffd27a; text-shadow: 0 2px 8px rgba(0,0,0,0.6); }
+  .hg-title span { color: #a8ffd2; letter-spacing: 0.08em; text-shadow: 0 1px 4px rgba(0,0,0,0.8); }
+  .hg-cards { position: absolute; left: 28px; right: 28px; bottom: 74px; display: flex; gap: 12px; }
+  .hg-card {
+    flex: 1; background: rgba(6, 16, 22, 0.72); border: 1px solid rgba(168, 255, 210, 0.25); border-radius: 6px;
+    padding: 10px 12px; display: flex; flex-direction: column; gap: 2px;
+  }
+  .hg-card b { font-size: 15px; color: #ffffff; }
+  .hg-card i { color: #a8ffd2; font-style: normal; margin-bottom: 4px; }
+  .hg-card span { color: #b9c9c1; font-size: 12px; }
+  .hg-card.on { border-color: #ffc23a; box-shadow: 0 0 0 1px #ffc23a inset; background: rgba(30, 24, 8, 0.78); }
+  .hg-fields { position: absolute; right: 28px; top: 22px; display: flex; flex-direction: column; gap: 6px; width: 320px; }
+  .hg-field { background: rgba(6, 16, 22, 0.72); border: 1px solid rgba(168, 255, 210, 0.25); border-radius: 5px; padding: 7px 10px; }
+  .hg-field b { display: block; color: #fff; }
+  .hg-field span { color: #b9c9c1; font-size: 12px; }
+  .hg-field.on { border-color: #ffc23a; background: rgba(30, 24, 8, 0.78); }
+  .hg-field.off { opacity: 0.4; cursor: not-allowed; }
+  .hg-go {
+    position: absolute; left: 50%; bottom: 26px; transform: translateX(-50%); pointer-events: auto; cursor: pointer;
+    background: #ffc23a; color: #1b1405; font-weight: 700; padding: 8px 18px; border-radius: 4px; letter-spacing: 0.06em; white-space: nowrap;
+  }
+  #status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+</style>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
+</head>
+<body>
+<canvas id="view" aria-label="Skyward Vector: fly a light prop, a turboprop, a twin jet or a four-engine widebody over a volcanic archipelago and three coastal cities"></canvas>
+<canvas id="hud" aria-hidden="true"></canvas>
+<div id="hangar"></div>
+<div id="boot">SKYWARD VECTOR · booting…</div>
+<p id="status" role="status" aria-live="polite"></p>
+<script>
+  // Any failure before or during boot lands on the boot line, so a broken build shows itself.
+  window.addEventListener('error', (e) => {
+    const line = document.getElementById('boot');
+    line.className = 'error';
+    line.textContent = 'BOOT ERROR · ' + (e.message || e.error || 'unknown');
+  });
+  window.addEventListener('unhandledrejection', (e) => {
+    const line = document.getElementById('boot');
+    line.className = 'error';
+    line.textContent = 'BOOT ERROR · ' + (e.reason && e.reason.message ? e.reason.message : e.reason);
+  });
+</script>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,438 @@
+// Every tuning constant for Skyward Vector lives here: the world and its regions, the airfields,
+// the cities, the fleet (geometry, livery, flight constants, cockpit), sorties, palette, lighting,
+// camera, HUD and score. Distances are metres, speeds m/s, angles radians unless a name says
+// otherwise. The HUD converts to knots and feet with UNITS and nowhere else.
+
+const DEG = Math.PI / 180;
+
+export const SEED = 1126;
+
+export const UNITS = {
+  DEG,
+  KT: 1.943844, // m/s -> knots
+  FT: 3.28084, // m -> feet
+  FPM: 196.8504, // m/s -> feet per minute
+};
+
+// ---------------------------------------------------------------------------------------------
+// World. x east, z south (north is -z, as three.js looks down -z). The volcanic archipelago sits
+// around the origin; the mainland coast with the three cities runs along the south.
+export const WORLD = {
+  size: 24000, // the coarse heightfield spans x and z in [-12000, 12000]
+  grid: 320, // coarse cells per side (75 m)
+  patchSize: 6000, // the fine patch around the active field
+  patchGrid: 320, // fine cells per side (18.75 m)
+  seaLevel: 0,
+  seabed: -46,
+  deepSeabed: -90,
+  shelfDepth: -4,
+  beachWidth: 0.07,
+  islands: [
+    { name: 'Calder', x: 0, z: 700, rx: 1340, rz: 1400, height: 120, rough: 1.0 },
+    { name: 'Westreach', x: -2300, z: 450, rx: 640, rz: 820, height: 165, rough: 1.2 },
+    { name: 'Emberkey', x: 2400, z: 1250, rx: 760, rz: 600, height: 140, rough: 1.1 },
+    { name: 'Garam', x: 3700, z: 4060, rx: 2100, rz: 380, height: 60, rough: 0.7 }, // forms the Surabaya strait
+  ],
+  spine: {
+    ax: -2500, az: -1950, bx: 2300, bz: -1650,
+    width: 520, height: 440,
+    saddleX: -350, saddleHeight: 92, saddleWidth: 560,
+  },
+  crater: { x: 520, z: 420, coneRadius: 740, peak: 450, rimRadius: 230, depth: 175 },
+  // Mainland: the coastline is coastZ(x) in geography.js; inland the plain rises to volcanoes.
+  mainland: {
+    coastBase: 5200,
+    coastWaves: [[300, 2100, 0.4], [180, 830, 1.7]], // amplitude, wavelength/2pi, phase
+    plainHeight: 22,
+    plainDepth: 2600, // metres inland before the hills start
+    hillHeight: 380,
+    edgeTaper: 11300, // |x| where the mainland starts to drop into the sea
+    volcanoes: [
+      { x: -4300, z: 10600, radius: 2600, peak: 1350 },
+      { x: 5600, z: 10900, radius: 2900, peak: 1550 },
+    ],
+  },
+  boundary: 11800, // past this the HUD warns the pilot to turn back
+  fog: { near: 2400, far: 15000 },
+  cloudHeight: 2400,
+  forest: { count: 2600, minHeight: 6, maxHeight: 210, maxSlope: 0.55 },
+  gateTube: 2.6,
+  gateMinClearance: 70,
+  craterPassHeight: 85,
+};
+
+// ---------------------------------------------------------------------------------------------
+// Airfields. Runway positions on the mainland are given as x plus metres inland of the coast,
+// resolved by geography.js. heading is the landing/take-off direction from threshold 1.
+export const FIELDS = [
+  {
+    id: 'calder', name: 'Calder Strip', region: 'Archipelago', style: 'strip',
+    runways: [{ x: -350, z: 950, heading: 0, length: 1500, width: 30, elevation: 14 }],
+    sortie: 'archipelago',
+  },
+  {
+    id: 'jakarta', name: 'Jakarta International', region: 'Jakarta', style: 'international',
+    runways: [{ x: -2700, inland: 2600, heading: 90 * DEG, length: 3800, width: 60, elevation: 9 }],
+    sortie: 'jakarta',
+  },
+  {
+    id: 'surabaya', name: 'Surabaya Regional', region: 'Surabaya', style: 'regional',
+    runways: [
+      { x: 3400, inland: 2900, heading: 100 * DEG, length: 2700, width: 45, elevation: 12 },
+      { x: 4500, inland: 2700, heading: 160 * DEG, length: 1600, width: 30, elevation: 12 },
+    ],
+    sortie: 'surabaya',
+  },
+  {
+    id: 'denpasar', name: 'Denpasar Coastal', region: 'Denpasar', style: 'regional',
+    runways: [{ x: 10200, inland: 1600, heading: 180 * DEG, length: 2900, width: 45, elevation: 6 }],
+    sortie: 'denpasar',
+  },
+];
+
+export const RUNWAY = {
+  flattenCore: 90,
+  flattenMargin: 160,
+  lightSpacing: 60,
+  papiDistance: 300,
+  glideSlope: 3 * DEG,
+};
+
+// ---------------------------------------------------------------------------------------------
+// Cities on the mainland coast. Positions are x plus metres inland of the coast.
+export const CITIES = [
+  {
+    id: 'jakarta', name: 'Jakarta', x: -7600, inland: 700, radius: 3100, elevation: 6,
+    density: 1.0, towerHeight: 230, midHeight: 70, towers: 170, mid: 900, low: 2600,
+    river: [[-6300, -120], [-6450, 900], [-6150, 2100], [-6700, 3600]], // x, metres inland
+    port: { x: -9300, width: 900, reach: 650 },
+    landmarks: ['twinTowers', 'obelisk', 'stadium', 'bridge'],
+  },
+  {
+    id: 'surabaya', name: 'Surabaya', x: 3500, inland: 1200, radius: 2100, elevation: 6,
+    density: 0.75, towerHeight: 120, midHeight: 46, towers: 40, mid: 520, low: 1600,
+    shipyard: { x: 5200, width: 1000 },
+    landmarks: ['strait-bridge'],
+  },
+  {
+    id: 'denpasar', name: 'Denpasar', x: 8300, inland: 900, radius: 1700, elevation: 5,
+    density: 0.5, towerHeight: 0, midHeight: 18, towers: 0, mid: 160, low: 1500,
+    resort: { from: 6900, to: 9900 },
+    terraces: { x: 8400, inland: 3200, radius: 1600 },
+    landmarks: [],
+  },
+];
+
+// ---------------------------------------------------------------------------------------------
+// The fleet. One builder in aircraft.js reads geometry from these specs; flight.js reads
+// flight; cockpit.js reads cockpit. Model space: nose toward -z, up +y, right wing +x, origin
+// at the centre of gravity. Names are original.
+export const FLEET = {
+  kestrel: {
+    id: 'kestrel', name: 'SV-2 Kestrel', role: 'Light single prop · trainer', tag: 'SV-2',
+    body: { length: 7.82, radius: 0.64, noseZ: -3.52, nose: 'cowl', noseLength: 0.15, tailLength: 0.56, tailTip: 0.12, tailRise: 0.08, heightScale: 1.12, canopy: 'bubble', cabin: null, hump: null },
+    wing: { semiSpan: 5.3, root: 0.35, rootChord: 1.81, tipChord: 0.7, rootLE: -0.95, sweep: 11.4 * DEG, dihedral: 5 * DEG, y: -0.42, thickness: 0.17, segments: 1, winglet: null, tipAccent: 4.5 },
+    tail: { type: 'H', finHeight: 1.05, finBelow: 0.42, finRootChord: 0.68, finTipChord: 0.3, finSweep: 20 * DEG, finLE: 3.5, stabSpan: 1.9, stabRootChord: 0.91, stabTipChord: 0.48, stabSweep: 11 * DEG, stabLE: 3.25, stabY: 0.08 },
+    engines: [{ kind: 'nose-prop', z: -3.55, propRadius: 1.12, blades: 3 }],
+    gear: { nose: { z: -2.55, attachY: -0.5, radius: 0.22, wheels: 1 }, mains: [{ x: 1.55, z: 0.25, attachY: -0.38, radius: 0.28, wheels: 1, fold: 'in' }] },
+    livery: { top: 0xece5d3, bottom: 0xece5d3, cheat: 0xd8492a, accent: 0xd8492a, trim: 0x23303d, engine: 0xd8492a, window: 0x1d3446 },
+    chase: { distance: 15, height: 3.8, lookAhead: 24 },
+    cockpit: {
+      eye: [0, 0.98, -0.35], deck: { width: 1.05, floor: 0.12, ceiling: 1.35, front: -1.2, back: 0.45 },
+      seats: 1, panel: 'steam', overhead: false, door: false, crewRest: false, cabin: null, canopy: true,
+      walk: [{ min: [-0.25, 0.9, -0.6], max: [0.25, 1.15, 0.1] }],
+    },
+    flight: {
+      massEmpty: 2450, fuelMass: 160, wingArea: 12,
+      CL0: 0.2, CLalpha: 4.8, alphaStall: 15 * DEG, CLpostStall: 0.78, stallFalloff: 7 * DEG,
+      CD0: 0.028, inducedK: 0.05, CDgear: 0.014, CDstall: 0.32, sideForce: 2.6,
+      engine: { kind: 'prop', count: 1, power: 360000, thrustStatic: 8500, efficiency: 0.8, idle: 700, max: 2700, spool: 1.5, unit: 'RPM' },
+      rotateSpeed: 62, approachSpeed: 60, vne: 128, gLimit: 4.5, gLimitNeg: -2.0, gDamage: 16, overspeedDamage: 6,
+      fuelBurnFull: 1 / 540, fuelBurnIdle: 0.12,
+      pitchRate: 0.95, rollRate: 1.9, yawRate: 0.42, controlTau: 0.16,
+      authoritySpeed: 70, authorityMin: 0.12, authorityMax: 1.25,
+      alphaStability: 2.3, alphaTrim: 2.5 * DEG, betaStability: 2.1,
+      gearHeight: 1.25, rollingMu: 0.028, brakeMu: 0.55, bellyMu: 0.7, steerRate: 0.55,
+      tailStrike: 13 * DEG, gearTime: 3.2,
+      touchSoft: 1.0, touchSafe: 3.0, touchHard: 5.5, touchMaxBank: 14 * DEG, touchMaxPitch: 14 * DEG, touchMinPitch: -4 * DEG,
+      stoppedSpeed: 1.5, minRunway: 800, climbAglFt: 500, flex: 0, speedScale: 1,
+    },
+  },
+  kepodang: {
+    id: 'kepodang', name: 'SV-8 Kepodang', role: 'Twin turboprop · regional', tag: 'SV-8',
+    body: { length: 27.2, radius: 1.42, noseZ: -12.0, nose: 'airliner', noseLength: 0.1, tailLength: 0.3, tailTip: 0.18, tailRise: 1.1, heightScale: 1.08, canopy: 'airliner', cabin: [0.3, 0.82], hump: null },
+    wing: { semiSpan: 13.6, root: 0.9, rootChord: 2.7, tipChord: 1.45, rootLE: -1.5, sweep: 3 * DEG, dihedral: 0.5 * DEG, y: 1.32, thickness: 0.42, segments: 2, winglet: null, tipAccent: 0 },
+    tail: { type: 'T', finHeight: 4.9, finBelow: 0, finRootChord: 4.0, finTipChord: 2.4, finSweep: 32 * DEG, finLE: 9.6, stabSpan: 3.9, stabRootChord: 1.9, stabTipChord: 1.1, stabSweep: 10 * DEG, stabLE: 0, stabY: 0 },
+    engines: [{ kind: 'turboprop', xs: [4.2], drop: 0.3, radius: 0.6, length: 5.2, ahead: 2.6, propRadius: 1.95, blades: 6 }],
+    gear: { nose: { z: -9.6, attachY: -1.05, radius: 0.36, wheels: 2 }, mains: [{ x: 1.75, z: 1.1, attachY: -1.0, radius: 0.48, wheels: 2, fold: 'up' }], sponsons: true },
+    livery: { top: 0xf4f4f0, bottom: 0x2b5f8a, cheat: 0xf2a33a, accent: 0x2b5f8a, trim: 0x1d2a36, engine: 0xf4f4f0, window: 0x18232e },
+    chase: { distance: 48, height: 11, lookAhead: 60 },
+    cockpit: {
+      eye: [-0.55, 0.55, -9.9], deck: { width: 2.2, floor: -0.45, ceiling: 1.25, front: -10.9, back: -8.2 },
+      seats: 2, panel: 'glass', overhead: true, door: true, crewRest: false,
+      cabin: { from: -8.0, to: 8.5, width: 2.5, floor: -0.85, ceiling: 1.15, seatsLeft: 2, seatsRight: 2, pitch: 0.8 },
+      walk: [{ min: [-0.75, 0.75, -10.2], max: [0.75, 0.95, -8.5] }, { min: [-0.35, 0.75, -8.6], max: [0.35, 0.95, -7.6] }],
+    },
+    flight: {
+      massEmpty: 17000, fuelMass: 3000, wingArea: 75,
+      CL0: 0.55, CLalpha: 5.0, alphaStall: 17 * DEG, CLpostStall: 0.7, stallFalloff: 6 * DEG,
+      CD0: 0.03, inducedK: 0.04, CDgear: 0.018, CDstall: 0.35, sideForce: 2.2,
+      engine: { kind: 'turboprop', count: 2, power: 2400000, thrustStatic: 40000, efficiency: 0.8, idle: 820, max: 1200, spool: 0.8, unit: 'NP' },
+      rotateSpeed: 57, approachSpeed: 60, vne: 150, gLimit: 2.5, gLimitNeg: -1.0, gDamage: 12, overspeedDamage: 5,
+      fuelBurnFull: 1 / 840, fuelBurnIdle: 0.25,
+      pitchRate: 0.42, rollRate: 0.6, yawRate: 0.22, controlTau: 0.42,
+      authoritySpeed: 75, authorityMin: 0.1, authorityMax: 1.2,
+      alphaStability: 1.6, alphaTrim: 1 * DEG, betaStability: 1.5,
+      gearHeight: 2.1, rollingMu: 0.025, brakeMu: 0.5, bellyMu: 0.6, steerRate: 0.3,
+      tailStrike: 10 * DEG, gearTime: 6,
+      touchSoft: 0.8, touchSafe: 2.6, touchHard: 4.6, touchMaxBank: 8 * DEG, touchMaxPitch: 10 * DEG, touchMinPitch: -3 * DEG,
+      stoppedSpeed: 1.5, minRunway: 1200, climbAglFt: 1000, flex: 0.01, speedScale: 1.3,
+    },
+  },
+  alap: {
+    id: 'alap', name: 'SV-9 Alap', role: 'Narrowbody twin jet', tag: 'SV-9',
+    body: { length: 37.6, radius: 1.98, noseZ: -17.0, nose: 'airliner', noseLength: 0.1, tailLength: 0.27, tailTip: 0.2, tailRise: 1.3, heightScale: 1.06, canopy: 'airliner', cabin: [0.25, 0.86], hump: null },
+    wing: { semiSpan: 17.0, root: 1.6, rootChord: 6.8, tipChord: 1.6, rootLE: -3.2, sweep: 27 * DEG, dihedral: 5.5 * DEG, y: -1.0, thickness: 0.5, segments: 2, winglet: { height: 2.4, cant: 10 * DEG, rootChord: 1.4, tipChord: 0.5, sweep: 35 * DEG }, tipAccent: 0 },
+    tail: { type: 'conventional', finHeight: 6.0, finBelow: 0, finRootChord: 5.4, finTipChord: 1.9, finSweep: 38 * DEG, finLE: 13.4, stabSpan: 6.2, stabRootChord: 3.6, stabTipChord: 1.3, stabSweep: 30 * DEG, stabLE: 15.0, stabY: 0.4 },
+    engines: [{ kind: 'fan', xs: [5.75], drop: 1.3, radius: 1.0, length: 4.3, ahead: 2.6 }],
+    gear: { nose: { z: -12.5, attachY: -1.6, radius: 0.42, wheels: 2 }, mains: [{ x: 3.8, z: 1.6, attachY: -1.4, radius: 0.6, wheels: 2, fold: 'in' }] },
+    livery: { top: 0xffffff, bottom: 0xc9ced4, cheat: 0x1aa59a, accent: 0x1aa59a, trim: 0x24323d, engine: 0x1aa59a, window: 0x161e26 },
+    chase: { distance: 66, height: 15, lookAhead: 80 },
+    cockpit: {
+      eye: [-0.6, 0.75, -14.9], deck: { width: 3.0, floor: -0.45, ceiling: 1.45, front: -15.9, back: -12.9 },
+      seats: 2, panel: 'glass', overhead: true, door: true, crewRest: false,
+      cabin: { from: -12.6, to: 14, width: 3.5, floor: -0.95, ceiling: 1.35, seatsLeft: 3, seatsRight: 3, pitch: 0.8 },
+      walk: [{ min: [-1.0, 0.95, -15.3], max: [1.0, 1.15, -13.2] }, { min: [-0.4, 0.95, -13.3], max: [0.4, 1.15, -12.2] }],
+    },
+    flight: {
+      massEmpty: 56000, fuelMass: 10000, wingArea: 122,
+      CL0: 0.7, CLalpha: 5.0, alphaStall: 15 * DEG, CLpostStall: 0.65, stallFalloff: 5 * DEG,
+      CD0: 0.022, inducedK: 0.045, CDgear: 0.02, CDstall: 0.4, sideForce: 2.0,
+      engine: { kind: 'jet', count: 2, thrustStatic: 120000, lapse: 0.0025, idle: 0.22, spoolRate: 0.14, spoolTau: 1.6, unit: 'N1' },
+      rotateSpeed: 75, approachSpeed: 72, vne: 185, gLimit: 2.5, gLimitNeg: -1.0, gDamage: 10, overspeedDamage: 4,
+      fuelBurnFull: 1 / 780, fuelBurnIdle: 0.18,
+      pitchRate: 0.32, rollRate: 0.55, yawRate: 0.16, controlTau: 0.55,
+      authoritySpeed: 95, authorityMin: 0.08, authorityMax: 1.25,
+      alphaStability: 1.4, alphaTrim: 0, betaStability: 1.3,
+      gearHeight: 3.2, rollingMu: 0.02, brakeMu: 0.45, bellyMu: 0.6, steerRate: 0.22,
+      tailStrike: 11.5 * DEG, gearTime: 7,
+      touchSoft: 0.8, touchSafe: 2.8, touchHard: 4.8, touchMaxBank: 7 * DEG, touchMaxPitch: 11 * DEG, touchMinPitch: -3 * DEG,
+      stoppedSpeed: 1.5, minRunway: 2000, climbAglFt: 1500, flex: 0.02, speedScale: 1.7,
+    },
+  },
+  rajawali: {
+    id: 'rajawali', name: 'SV-40 Rajawali', role: 'Widebody four-engine · upper deck', tag: 'SV-40',
+    body: { length: 70.6, radius: 3.25, noseZ: -30.0, nose: 'airliner', noseLength: 0.09, tailLength: 0.24, tailTip: 0.3, tailRise: 2.2, heightScale: 1.12, canopy: 'airliner', cabin: [0.22, 0.86], hump: { from: 0.63, to: 0.955, height: 2.5, deck: [0.7, 0.92] } },
+    wing: { semiSpan: 32.2, root: 3.0, rootChord: 14.5, tipChord: 4.0, rootLE: -6.5, sweep: 37.5 * DEG, dihedral: 7 * DEG, y: -2.4, thickness: 1.0, segments: 3, winglet: { height: 1.9, cant: 28 * DEG, rootChord: 3.0, tipChord: 0.9, sweep: 45 * DEG }, tipAccent: 0 },
+    tail: { type: 'conventional', finHeight: 11.5, finBelow: 0, finRootChord: 11, finTipChord: 3.5, finSweep: 45 * DEG, finLE: 27.5, stabSpan: 11, stabRootChord: 7.2, stabTipChord: 2.6, stabSweep: 37 * DEG, stabLE: 30.5, stabY: 0.6 },
+    engines: [{ kind: 'fan', xs: [12.0, 21.3], drop: 2.1, radius: 1.45, length: 6.0, ahead: 3.8 }],
+    gear: {
+      nose: { z: -24.5, attachY: -2.8, radius: 0.62, wheels: 2 },
+      mains: [
+        { x: 5.6, z: 3.5, attachY: -2.6, radius: 0.66, wheels: 4, fold: 'in' },
+        { x: 1.9, z: 7.0, attachY: -2.9, radius: 0.66, wheels: 4, fold: 'fwd' },
+      ],
+    },
+    livery: { top: 0xf5f3ee, bottom: 0x2d3e63, cheat: 0xc9a227, accent: 0x2d3e63, trim: 0x1b2438, engine: 0xd9dce0, window: 0x141b26 },
+    chase: { distance: 128, height: 30, lookAhead: 150 },
+    cockpit: {
+      eye: [-0.65, 3.55, -26.0], deck: { width: 3.6, floor: 2.45, ceiling: 4.75, front: -27.2, back: -23.4 },
+      seats: 2, panel: 'glass', overhead: true, door: true, crewRest: true,
+      cabin: { from: -23.2, to: -6.5, width: 4.0, floor: 2.3, ceiling: 4.6, seatsLeft: 2, seatsRight: 2, pitch: 1.0 },
+      walk: [{ min: [-1.2, 4.0, -26.4], max: [1.2, 4.2, -23.8] }, { min: [-0.45, 4.0, -24.0], max: [0.45, 4.2, -22.6] }],
+    },
+    flight: {
+      massEmpty: 300000, fuelMass: 60000, wingArea: 511,
+      CL0: 0.85, CLalpha: 4.8, alphaStall: 14 * DEG, CLpostStall: 0.6, stallFalloff: 5 * DEG,
+      CD0: 0.021, inducedK: 0.042, CDgear: 0.02, CDstall: 0.4, sideForce: 1.8,
+      engine: { kind: 'jet', count: 4, thrustStatic: 250000, lapse: 0.0024, idle: 0.22, spoolRate: 0.11, spoolTau: 2.2, unit: 'N1' },
+      rotateSpeed: 82, approachSpeed: 80, vne: 190, gLimit: 2.5, gLimitNeg: -1.0, gDamage: 8, overspeedDamage: 3,
+      fuelBurnFull: 1 / 900, fuelBurnIdle: 0.18,
+      pitchRate: 0.22, rollRate: 0.38, yawRate: 0.12, controlTau: 0.95,
+      authoritySpeed: 105, authorityMin: 0.06, authorityMax: 1.2,
+      alphaStability: 1.1, alphaTrim: 0, betaStability: 1.0,
+      gearHeight: 5.6, rollingMu: 0.02, brakeMu: 0.42, bellyMu: 0.6, steerRate: 0.15,
+      tailStrike: 11 * DEG, gearTime: 9,
+      touchSoft: 0.8, touchSafe: 3.0, touchHard: 5.0, touchMaxBank: 7 * DEG, touchMaxPitch: 11 * DEG, touchMinPitch: -3 * DEG,
+      stoppedSpeed: 1.5, minRunway: 3000, climbAglFt: 1500, flex: 0.035, speedScale: 1.8,
+    },
+  },
+};
+
+export const FLEET_ORDER = ['kestrel', 'kepodang', 'alap', 'rajawali'];
+
+// Each airfield's sortie: a departure goal, five gates, then recovery to the same field.
+// Gate alt is metres above sea level; world.js lifts any gate too close to the ground.
+export const SORTIES = {
+  archipelago: {
+    departure: { kind: 'ridge', label: 'Cross the northern ridge' },
+    gates: [
+      { x: 300, z: -2550, alt: 260, name: 'north strait' },
+      { x: 2750, z: -1050, alt: 230, name: 'spine end' },
+      { x: 2000, z: 250, alt: 190, name: 'Emberkey sound' },
+      { x: 520, z: 420, alt: 0, overCrater: true, name: 'crater pass' },
+      { x: -1450, z: 1650, alt: 150, name: 'west channel' },
+    ],
+    finalDistance: 3200,
+  },
+  jakarta: {
+    departure: { kind: 'coast', label: 'Climb out over the bay' },
+    gates: [
+      { x: -1500, z: 3600, alt: 520, name: 'bay outbound' },
+      { x: -5200, z: 3700, alt: 480, name: 'river mouth' },
+      { x: -7400, z: 5900, alt: 560, name: 'skyline' },
+      { x: -9600, z: 7900, alt: 480, name: 'stadium' },
+      { x: -10800, z: 6400, alt: 420, name: 'west final' },
+    ],
+    finalDistance: 7000,
+  },
+  surabaya: {
+    departure: { kind: 'coast', label: 'Climb out over the strait' },
+    gates: [
+      { x: 900, z: 4700, alt: 300, name: 'strait west' },
+      { x: 3600, z: 4600, alt: 220, name: 'shipyards' },
+      { x: 6600, z: 4500, alt: 260, name: 'strait east' },
+      { x: 5200, z: 3300, alt: 320, name: 'Garam north' },
+      { x: 1200, z: 6200, alt: 360, name: 'west downwind' },
+    ],
+    finalDistance: 5000,
+  },
+  denpasar: {
+    departure: { kind: 'coast', label: 'Climb out to sea' },
+    gates: [
+      { x: 10600, z: 3200, alt: 400, name: 'reef' },
+      { x: 7600, z: 4500, alt: 250, name: 'resort strip' },
+      { x: 8200, z: 8400, alt: 0, overTerrain: 160, name: 'terraces' },
+      { x: 11200, z: 8800, alt: 600, name: 'east ridge' },
+      { x: 10200, z: 1800, alt: 500, name: 'sea final' },
+    ],
+    finalDistance: 4500,
+  },
+};
+
+// ---------------------------------------------------------------------------------------------
+export const PALETTE = {
+  skyZenith: 0x2a63ad,
+  skyHorizon: 0xc6d6e0,
+  sunGlow: 0xffd9a0,
+  sun: 0xfff1d6,
+  fog: 0xc6d6e0,
+  sea: 0x1b6385,
+  seabed: 0x0a2c45,
+  deepWater: 0x123a52,
+  shallow: 0x3a9a9a,
+  sand: 0xd8c08a,
+  grass: 0x5e8c39,
+  forest: 0x3c6428,
+  paddy: 0x7fb040,
+  rock: 0x6a5c50,
+  ash: 0x3b3431,
+  snow: 0xf1f0ea,
+  urban: 0x8a8578,
+  cloud: 0xffffff,
+  edgeLight: 0xfff4d0,
+  thresholdLight: 0x48ff7a,
+  endLight: 0xff4a3a,
+  taxiLight: 0x3a8cff,
+  gate: 0x6acbff, // a ring still to come
+  gateNext: 0xffc23a, // the ring to fly next
+  gateDone: 0x7d9a8c, // a ring already flown
+  hud: '#a8ffd2',
+  hudDim: 'rgba(168, 255, 210, 0.55)',
+  hudPlate: 'rgba(6, 16, 22, 0.55)',
+  hudAmber: '#ffbf4a',
+  hudRed: '#ff5b4c',
+  hudSky: '#3a78c0',
+  hudGround: '#7a5434',
+};
+
+// Two times of day. Dusk lights the city windows, streets and cockpit displays.
+export const TIME_OF_DAY = {
+  day: {
+    sunAzimuth: 215 * DEG, sunElevation: 26 * DEG,
+    zenith: 0x2a63ad, horizon: 0xc6d6e0, glow: 0xffd9a0, sun: 0xfff1d6, fog: 0xc6d6e0,
+    sunIntensity: 2.4, hemiSky: 0xcfe2ff, hemiGround: 0x4a4436, hemiIntensity: 0.95,
+    cloudLit: 0xffffff, cloudShade: 0x9aa6b4, seaColor: 0x1b6385, exposure: 1.0, night: 0,
+  },
+  dusk: {
+    sunAzimuth: 292 * DEG, sunElevation: 2.5 * DEG,
+    zenith: 0x1a2650, horizon: 0xe7926a, glow: 0xff9a52, sun: 0xffb070, fog: 0x8a6f7a,
+    sunIntensity: 1.1, hemiSky: 0x6a6fa8, hemiGround: 0x2a2228, hemiIntensity: 0.55,
+    cloudLit: 0xffb08a, cloudShade: 0x4a4560, seaColor: 0x23314e, exposure: 1.1, night: 1,
+  },
+};
+
+export const LIGHTING = {
+  shadowSize: 90, // metres covered by the sun's shadow camera around a light aircraft
+  shadowMap: 2048,
+};
+
+export const CAMERA = {
+  near: 0.25,
+  far: 60000,
+  spring: 5.0, // per second, how hard the chase camera pulls toward its slot
+  rotSpring: 4.0,
+  fovBase: 60,
+  fovFast: 74,
+  stallShake: 0.012, // fraction of chase distance at full stall
+  groundClearance: 3.0,
+  cockpitFov: 70,
+  walkFov: 75,
+  walkSpeed: 1.6,
+  crouchDrop: 0.55,
+  mouseSensitivity: 0.0025,
+};
+
+export const HUD = {
+  font: 'ui-monospace, Menlo, Consolas, monospace',
+  margin: 18,
+  tapeHeight: 300,
+  tapeWidth: 78,
+  aiRadius: 70,
+  minimapSize: 168,
+};
+
+export const SCORE = {
+  gate: 250,
+  gateRunBonus: 750,
+  gateRunPar: 180,
+  timeBonus: 5,
+  departureBonus: 500,
+  landingMax: 1500,
+  centrelineMax: 300,
+  stopBonus: 400,
+};
+
+// Mission template; labels with {vr} and {climb} are filled from the selected aircraft.
+export const MISSIONS = [
+  {
+    id: 'departure', title: 'DEPARTURE',
+    steps: [
+      { id: 'throttle', label: 'Takeoff power set' },
+      { id: 'rotate', label: 'Rotate at {vr} KT' },
+      { id: 'gearUp', label: 'Gear up after lift-off' },
+      { id: 'climb', label: 'Climb through {climb} FT AGL' },
+      { id: 'depart', label: '{depart}' },
+    ],
+  },
+  {
+    id: 'gates', title: 'GATE RUN',
+    steps: [
+      { id: 'gate1', label: 'Gate 1 · {g1}' },
+      { id: 'gate2', label: 'Gate 2 · {g2}' },
+      { id: 'gate3', label: 'Gate 3 · {g3}' },
+      { id: 'gate4', label: 'Gate 4 · {g4}' },
+      { id: 'gate5', label: 'Gate 5 · {g5}' },
+    ],
+  },
+  {
+    id: 'recovery', title: 'RECOVERY',
+    steps: [
+      { id: 'turnBack', label: 'Turn back toward the field' },
+      { id: 'gearDown', label: 'Gear down' },
+      { id: 'lineUp', label: 'Line up on final for {rwy}' },
+      { id: 'touchdown', label: 'Touch down on the runway' },
+      { id: 'stop', label: 'Stop on the runway' },
+    ],
+  },
+];
