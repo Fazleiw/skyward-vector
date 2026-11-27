@@ -66,13 +66,18 @@ export function createCourse(heightAt) {
     crossed(i, a, b) {
       const g = course.gates[i];
       if (!g) return -1;
-      const da = a.clone().sub(g.centre).dot(g.normal);
-      const db = b.clone().sub(g.centre).dot(g.normal);
-      if (da === db || Math.sign(da) === Math.sign(db)) return -1;
-      const hit = a.clone().lerp(b, da / (da - db));
-      const miss = hit.distanceTo(g.centre);
-      return miss <= g.radius ? miss : -1;
+      const miss = planeCrossing(g, a, b);
+      return miss >= 0 && miss <= g.radius ? miss : -1;
     },
   };
   return course;
+}
+
+// Where the segment a -> b crosses a ring's plane, as the distance from the ring centre; -1 if it
+// does not cross the plane at all. A miss larger than the radius means the ring was passed outside.
+export function planeCrossing(g, a, b) {
+  const da = a.clone().sub(g.centre).dot(g.normal);
+  const db = b.clone().sub(g.centre).dot(g.normal);
+  if (da === db || Math.sign(da) === Math.sign(db)) return -1;
+  return a.clone().lerp(b, da / (da - db)).distanceTo(g.centre);
 }

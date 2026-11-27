@@ -71,6 +71,15 @@ export function createSea(scene) {
 
   return {
     sea,
+    setQuality(profile) {
+      const next = profile.waterNormals ? normals : null;
+      if (material.normalMap !== next) {
+        material.normalMap = next;
+        material.needsUpdate = true;
+      }
+      material.normalScale.setScalar(profile.id === 'high' ? 0.42 : profile.id === 'medium' ? 0.27 : 0);
+      material.roughness = profile.id === 'high' ? 0.1 : profile.id === 'medium' ? 0.16 : 0.28;
+    },
     setTimeOfDay(p) {
       material.color.setHex(p.seaColor);
       deep.value.setHex(p.seaHorizon);

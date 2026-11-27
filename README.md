@@ -45,6 +45,17 @@ node serve.ts
 `Space` brakes on the ground and fires the gun in the air, `F` fires a missile, `C` cycles chase,
 cockpit and walk, `R` restarts, `H` shows help. In the hangar, `Tab` picks the mode.
 
+The small **GRAPHICS** selector works in the hangar and in flight: Low reduces WebGL resolution
+and disables shadows, clouds, sky reflections, water normals and forests; Medium is the balanced
+default; High adds 2K soft shadows, finer cloud breakup, stronger sky reflections, water glint and
+distance-faded terrain detail. `?quality=low|medium|high` selects a tier directly. The HUD stays at
+display resolution and changing the tier does not reload or reset the flight.
+
+The heading-up radar is on the right fighter MFD and at lower right in chase view. It shows only
+live training drones (the selected contact is ringed) in combat and the active waypoint in civil
+modes. Press `Y` to cycle 2/5/10/20 NM; contacts behind the aircraft or outside range are omitted
+and the scope reports when nothing is visible.
+
 Two cameras matter beyond the chase view. **Cockpit** puts you in the pilot's seat with the
 glass panel, centre pedestal and overhead live in front of you. **Walk** stands you up inside
 the flight deck — `WASD` and the mouse move you around it, `X` crouches, `C` returns you to the
@@ -103,7 +114,9 @@ mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
 ```
 
 The screenshots under `screenshots/` are real renders of this game's own code, taken with
-`node tools/shot.mjs <name> --out screenshots --format jpeg`.
+`node tools/shot.mjs <name> --out screenshots --format jpeg`. Add `--quality-tier low|medium|high`
+to pass the matching query tier and append it to the output filename; JPEG `--quality` remains the
+compression setting.
 
 ## License
 

@@ -1,6 +1,18 @@
 [
-  { "name": "1-cover.jpg", "query": "?shot=cover" },
-  { "name": "2-cockpit.jpg", "query": "?shot=cockpit" },
-  { "name": "3-combat.jpg", "query": "?shot=combat" },
-  { "name": "4-travel.jpg", "query": "?shot=travel" }
+  {
+    "name": "1-cover.jpg",
+    "query": "?shot=cover"
+  },
+  {
+    "name": "2-fighter.jpg",
+    "query": "?shot=fighterCockpit&quality=high"
+  },
+  {
+    "name": "3-combat.jpg",
+    "query": "?shot=combat"
+  },
+  {
+    "name": "4-travel.jpg",
+    "query": "?shot=travel"
+  }
 ]

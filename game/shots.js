@@ -60,6 +60,82 @@ function bearing(from, to) {
 
 const jakarta = () => CITY_SITES.find((c) => c.id === 'jakarta');
 
+// Put the hop in the state a pose implies: rings flown, the clock, where the lift-off happened.
+function hopState(game, ringIndex, time, liftoffAt) {
+  const hop = game.hop;
+  hop.reset();
+  hop.phase = 'airborne';
+  hop.time = time;
+  hop.liftoffAt = liftoffAt;
+  hop.ringIndex = ringIndex;
+  hop.threaded = ringIndex;
+  hop.course.gates.forEach((g, i) => {
+    g.state = i < ringIndex ? 'done' : i === ringIndex ? 'next' : 'pending';
+    g.result = i < ringIndex ? 'threaded' : undefined;
+  });
+  game.hopRings.sync();
+  game.missions.messages.length = 0;
+}
+
+// Behind a drone of the training range, closing on it, the gun running: the real combat code fires.
+function rangeEngagement(game, { back = 150, side = 12, above = 14, speed = 120, bank = 12 } = {}) {
+  const cb = game.combat;
+  missionState(game, 1, ['kill1'], 0, 1150);
+  const prey = cb.targets[2];
+  cb.placeOnPatrol(prey, 37);
+  cb.damageTarget(cb.targets[0], COMBAT.drone.hp, 'missile');
+  cb.targets[0].down = true;
+  for (let i = 0; i < 2; i++) cb.hitPlayer(COMBAT.drone.hitDamage, prey);
+  const h = prey.heading * DEG;
+  const b = { x: -Math.sin(h), z: Math.cos(h) };
+  const p = { x: prey.pos.x + b.x * back - b.z * side, z: prey.pos.z + b.z * back + b.x * side };
+  pose(game, { x: p.x, z: p.z, alt: prey.pos.y + above, heading: bearing(p, prey.pos), pitch: -3, bank, speed, gear: 1, throttle: 0.97 });
+  for (let i = 0; i < 40; i++) cb.update(1 / 60, { gun: i > 8, missile: false });
+  game.missions.score = 1150 + cb.score;
+  game.missions.messages.length = 0;
+  return prey;
+}
+
+// QA probes the browser test calls through window.__game.qa. clipReport casts rays from the live
+// camera through a grid across the whole frustum against everything drawn of the aircraft and its
+// cockpit, and reports the nearest surface: anything under the near plane would be sliced open, so
+// extreme head angles are checked against real geometry, not a bounding box.
+const ray = new THREE.Raycaster();
+export const QA = {
+  clipReport(game, steps = 7) {
+    const cam = game.camera;
+    cam.updateMatrixWorld(true);
+    game.model.group.updateMatrixWorld(true);
+    const targets = [];
+    game.model.group.traverse((o) => {
+      if (!o.isMesh) return;
+      let visible = true;
+      for (let p = o; p; p = p.parent) if (!p.visible) visible = false;
+      if (visible) targets.push(o);
+    });
+    let min = Infinity;
+    let hit = '';
+    const ndc = new THREE.Vector2();
+    for (let i = 0; i < steps; i++) {
+      for (let j = 0; j < steps; j++) {
+        ndc.set((i / (steps - 1)) * 2 - 1, (j / (steps - 1)) * 2 - 1);
+        ray.setFromCamera(ndc, cam);
+        ray.near = 0;
+        ray.far = 3;
+        const h = ray.intersectObjects(targets, false)[0];
+        if (!h) continue;
+        // Distance along the view axis, which is what the near plane clips.
+        const along = h.point.clone().sub(cam.position).dot(cam.getWorldDirection(new THREE.Vector3()));
+        if (along < min) {
+          min = along;
+          hit = `${h.object.geometry.type}${h.object.material?.blending === THREE.AdditiveBlending ? ' (glass)' : ''}`;
+        }
+      }
+    }
+    return { nearestAlongView: min === Infinity ? null : min, near: cam.near, nearestKind: hit, fov: cam.fov };
+  },
+};
+
 export const SHOTS = {
   // Cover: short final into Jakarta 27 in the widebody, gear down, the runway dead ahead with its
   // threshold, numbers, centreline, edge lights and PAPI, and the skyline with Monas beyond it.
@@ -83,28 +159,11 @@ export const SHOTS = {
   },
   // Combat: the trainer chasing a patrol drone over the Calder volcano with the gun firing, the drone
   // already hit and smoking, one drone down, the engine hit and the hull dented.
+  // The range is the fighter's alone now; this name stays for older tooling and matches `fighter`.
   combat: {
-    mode: 'combat', aircraft: 'kestrel', field: 'calder', time: 'day', view: 'chase',
+    mode: 'combat', aircraft: 'walet', field: 'calder', time: 'day', view: 'chase',
     setup(game) {
-      const cb = game.combat;
-      missionState(game, 1, ['kill1'], 0, 1150);
-      const prey = cb.targets[2];
-      cb.placeOnPatrol(prey, 37); // round its orbit to the stretch heading south-west, the crater ahead
-      cb.damageTarget(cb.targets[0], COMBAT.drone.hp, 'missile');
-      cb.targets[0].down = true;
-      for (let i = 0; i < 3; i++) cb.hitPlayer(COMBAT.drone.hitDamage, prey);
-      game.flight.systems.engine = COMBAT.engineThrust;
-      // Sit 150 m behind the drone and 16 m above it, a little to its left, on its heading.
-      const h = prey.heading * DEG;
-      const back = { x: -Math.sin(h), z: Math.cos(h) };
-      const p = { x: prey.pos.x + back.x * 115 - back.z * 10, z: prey.pos.z + back.z * 115 + back.x * 10 };
-      pose(game, { x: p.x, z: p.z, alt: prey.pos.y + 16, heading: bearing(p, prey.pos), pitch: -2, bank: 10, speed: 72, gear: 1, throttle: 0.95 });
-      // Hold the trigger for a moment and let the lock build: real rounds, real hits.
-      for (let i = 0; i < 36; i++) cb.update(1 / 60, { gun: i > 6, missile: false });
-      game.missions.score = 1150 + cb.score;
-      game.missions.messages.length = 0;
-      game.missions.say(`HIT · ${prey.name}`, 'good', 3);
-      game.rig.shot = { x: 0.5, y: 1.9, z: 1.35, lookZ: 5, lookY: -2.2, fov: 54 };
+      SHOTS.fighter.setup(game);
     },
   },
   // Travel: the turboprop in free flight over the archipelago, the next place's beacon ahead over the
@@ -123,6 +182,80 @@ export const SHOTS = {
       const target = tr.places[tr.next];
       pose(game, { x: p.x, z: p.z, alt: 420, heading: bearing(p, target) - 6, pitch: 1.5, bank: -8, speed: 105, gear: 1, throttle: 0.7 });
       game.rig.shot = { x: 0.35, y: 1.6, z: 1.0, lookZ: 6, lookY: -2.2, fov: 58 };
+    },
+  },
+  // Fighter: the SV-7 Walet closing on a training drone over the Calder volcano, gun running, the
+  // drone boxed and hit, one drone already down, light damage on the hull.
+  fighter: {
+    mode: 'combat', aircraft: 'walet', field: 'calder', time: 'day', view: 'chase',
+    setup(game) {
+      const prey = rangeEngagement(game, { back: 135, side: 9, above: 12, speed: 115, bank: 14 });
+      game.missions.say(`HIT · ${prey.name}`, 'good', 3);
+      game.rig.shot = { x: 0.32, y: 1.25, z: 0.9, lookZ: 3.2, lookY: -1.1, fov: 52 };
+    },
+  },
+  // The same engagement from the seat: the conformal HUD on the combiner over the drone.
+  fighterCockpit: {
+    mode: 'combat', aircraft: 'walet', field: 'calder', time: 'day', view: 'cockpit',
+    setup(game) {
+      rangeEngagement(game, { back: 260, side: 4, above: 6, speed: 115, bank: 8 });
+      game.rig.cockpitLook = { yaw: 0, pitch: -0.12 };
+    },
+  },
+  // Travel deck at sunset: the narrowbody on a long final into Jakarta 27 with the low sun ahead and
+  // to the right, the glare on the windscreen, the runway lights and the skyline through the glass.
+  deckDusk: {
+    mode: 'travel', aircraft: 'alap', field: 'jakarta', time: 'dusk', view: 'cockpit',
+    setup(game) {
+      const tr = game.travel;
+      for (const id of ['crater', 'westreach', 'garam', 'port']) tr.places.find((q) => q.id === id).discovered = true;
+      tr.found = 4;
+      tr.next = tr.places.findIndex((q) => q.id === 'monas');
+      onFinal(game, 1500, 0, { pitch: 2.5 });
+      game.rig.cockpitLook = { yaw: 0.06, pitch: -0.13 };
+    },
+  },
+  // Capung hop: the ultralight low over Calder's runway between rings 1 and 2, the next ring and the
+  // pylons ahead, the landing box painted on the runway below.
+  capung: {
+    mode: 'hop', aircraft: 'capung', field: 'calder', time: 'day', view: 'chase',
+    setup(game) {
+      hopState(game, 1, 15.2, 96);
+      const rw = game.world.runway;
+      const g = game.hop.course.gates[1];
+      const a = game.hop.startAlong + 470;
+      const p = rw.toWorld(a, -10);
+      pose(game, { x: p.x, z: p.z, agl: g.centre.y - game.world.groundHeight(g.centre.x, g.centre.z) - 2.5, heading: bearing(p, g.centre), pitch: 3, bank: -9, speed: 27, gear: 0, throttle: 0.85 });
+      game.rig.shot = { x: 0.42, y: 0.75, z: 0.8, lookZ: 2.2, lookY: -0.3, fov: 56 };
+    },
+  },
+  // From the Capung's seat: the nose, the two-blade prop at idle-plus power and the ring ahead.
+  capungCockpit: {
+    mode: 'hop', aircraft: 'capung', field: 'calder', time: 'day', view: 'cockpit',
+    setup(game) {
+      SHOTS.capung.setup(game);
+      const f = game.flight;
+      f.rpm = f.engine.idle + 600;
+      game.rig.cockpitLook = { yaw: 0, pitch: -0.1 };
+    },
+  },
+  // A prop close-up at the field: the Capung parked at the threshold at idle, camera off the nose.
+  capungProp: {
+    mode: 'hop', aircraft: 'capung', field: 'calder', time: 'day', view: 'free',
+    setup(game) {
+      const f = game.flight;
+      const fwd = new THREE.Vector3(f.forward.x, 0, f.forward.z).normalize();
+      const right = new THREE.Vector3(-fwd.z, 0, fwd.x);
+      const prop = new THREE.Vector3(f.pos.x, f.pos.y, f.pos.z).addScaledVector(fwd, 2.5);
+      game.freeCamera = { pos: prop.clone().addScaledVector(fwd, 3.4).addScaledVector(right, 2.2).add(new THREE.Vector3(0, 0.6, 0)), look: prop.clone().add(new THREE.Vector3(0, -0.2, 0)), fov: 45 };
+    },
+  },
+  // Standing in the regional turboprop's cabin aisle, parked at Calder, looking aft down the rows.
+  walkAisle: {
+    mode: 'travel', aircraft: 'kepodang', field: 'calder', time: 'day', view: 'walk',
+    setup(game) {
+      game.cockpit.placeWalker(0, -2, Math.PI, -0.1);
+      for (let i = 0; i < 30; i++) game.cockpit.stepWalk({ forward: 0, strafe: 0 }, { x: 0, y: 0 }, false, 1 / 30);
     },
   },
   // Walk: standing in the flight-deck doorway looking aft into the upper deck, skyline in the windows.
@@ -149,9 +282,9 @@ export const SHOTS = {
   // Live QC: the real frame loop running unfrozen for a few seconds, so combat events, effects on
   // moving targets and travel discovery are exercised in the browser, not only posed.
   liveCombat: {
-    mode: 'combat', aircraft: 'kestrel', field: 'calder', time: 'day', view: 'chase', live: true, frames: 150,
+    mode: 'combat', aircraft: 'walet', field: 'calder', time: 'day', view: 'chase', live: true, frames: 150,
     setup(game) {
-      SHOTS.combat.setup(game);
+      SHOTS.fighter.setup(game);
       game.missions.messages.length = 0;
     },
     controls: (game) => ({ gun: game.combat.gun.heat < 0.8, missile: game.time > 2.5, throttle: 0.95, pitch: 0, roll: 0, yaw: 0 }),

@@ -95,7 +95,30 @@ function levelIndex(level, hole) {
 export function createTerrain(scene, ground, sampler) {
   const coarse = ground.coarse;
   const coarseGeo = buildLevelGeometry(coarse, sampler);
+  const detailStrength = { value: 0.28 };
   const material = new THREE.MeshLambertMaterial({ vertexColors: true });
+  // Fine world-space albedo breakup gives High a visible surface-scale cue on final approach. It
+  // fades with distance, so mountains keep their clean silhouette instead of shimmering.
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.terrainDetailStrength = detailStrength;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vTerrainWorld;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTerrainWorld = (modelMatrix * vec4(position, 1.0)).xyz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+        uniform float terrainDetailStrength;
+        varying vec3 vTerrainWorld;
+        float terrainHash(vec2 p) { return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453); }
+        float terrainNoise(vec2 p) {
+          vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
+          return mix(mix(terrainHash(i),terrainHash(i+vec2(1,0)),f.x),mix(terrainHash(i+vec2(0,1)),terrainHash(i+vec2(1,1)),f.x),f.y);
+        }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        float detailFade = 1.0 - smoothstep(900.0, 5200.0, distance(cameraPosition, vTerrainWorld));
+        float terrainGrain = terrainNoise(vTerrainWorld.xz * 0.055) - 0.5;
+        diffuseColor.rgb *= 1.0 + terrainGrain * terrainDetailStrength * detailFade;`);
+  };
+  material.customProgramCacheKey = () => 'terrain-detail-v1';
   const coarseMesh = new THREE.Mesh(coarseGeo, material);
   coarseMesh.receiveShadow = true;
   coarseMesh.name = 'terrain-coarse';
@@ -132,5 +155,11 @@ export function createTerrain(scene, ground, sampler) {
   }
   sync();
 
-  return { sync, material };
+  return {
+    sync,
+    material,
+    setQuality(profile) {
+      detailStrength.value = profile.surfaceDetail;
+    },
+  };
 }

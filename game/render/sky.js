@@ -62,6 +62,7 @@ const cloudFragment = /* glsl */ `
   uniform vec3 lit;
   uniform vec3 shade;
   uniform vec3 fogColor;
+  uniform float detail;
   varying vec3 vWorld;
   float hash(vec2 p) {
     p = fract(p * vec2(123.34, 456.21));
@@ -89,11 +90,13 @@ const cloudFragment = /* glsl */ `
     #include <logdepthbuf_fragment>
     vec2 p = vWorld.xz * 0.00028 + vec2(time * 0.0025, time * 0.0009);
     float n = fbm(p);
-    float cover = smoothstep(0.55, 0.75, n);
+    float fine = vnoise(p * 7.0 + vec2(time * 0.006, -time * 0.004));
+    n += (fine - 0.5) * 0.18 * detail;
+    float cover = smoothstep(0.55 - detail * 0.015, 0.75, n);
     float dist = length(vWorld.xz - camPos.xz);
     float fade = 1.0 - smoothstep(12000.0, 30000.0, dist);
     float under = step(camPos.y, vWorld.y);
-    vec3 col = mix(lit, shade, under * (0.3 + 0.45 * smoothstep(0.62, 0.9, n)));
+    vec3 col = mix(lit, shade, under * (0.3 + 0.45 * smoothstep(0.62, 0.9, n) + detail * fine * 0.13));
     col = mix(col, fogColor, smoothstep(5000.0, 28000.0, dist));
     gl_FragColor = vec4(col, cover * 0.75 * fade);
     #include <tonemapping_fragment>
@@ -136,6 +139,7 @@ export function createSky(scene, renderer) {
     lit: { value: new THREE.Color() },
     shade: { value: new THREE.Color() },
     fogColor: { value: new THREE.Color() },
+    detail: { value: 0.35 },
   };
   const clouds = new THREE.Mesh(
     new THREE.PlaneGeometry(70000, 70000).rotateX(-Math.PI / 2),
@@ -206,8 +210,20 @@ export function createSky(scene, renderer) {
     sunDir,
     sun,
     state,
+    uniforms: domeUniforms, // render/reflect.js builds the environment map from these
+
     setTimeOfDay,
     setShadowRadius,
+    setQuality(profile) {
+      clouds.visible = profile.clouds;
+      cloudUniforms.detail.value = profile.cloudDetail;
+      sun.castShadow = profile.shadows;
+      if (sun.shadow.mapSize.x !== profile.shadowMap) {
+        sun.shadow.map?.dispose();
+        sun.shadow.map = null;
+        sun.shadow.mapSize.set(profile.shadowMap, profile.shadowMap);
+      }
+    },
     update(time, camera, focus) {
       dome.position.copy(camera.position);
       cloudUniforms.time.value = time;

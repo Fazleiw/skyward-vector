@@ -4,7 +4,7 @@
 // travel mode, a tall column of light, a ring on the ground and the place's name, amber for the
 // next place, cyan for the rest and dim green once discovered.
 import * as THREE from 'three';
-import { PALETTE, WORLD } from '../core/config.js';
+import { HOP, PALETTE, WORLD } from '../core/config.js';
 import { createGlowPoints } from './glow.js';
 
 function badge(draw, w = 128, h = 128) {
@@ -106,6 +106,65 @@ export function createGateRings(scene, course) {
         r.label.visible = state !== 'done';
         r.halo.material.opacity = state === 'next' ? 0.32 + 0.16 * Math.sin(time * 4) : state === 'done' ? 0.05 : 0.14;
         r.ring.scale.setScalar(state === 'next' ? 1 + 0.015 * Math.sin(time * 4) : 1);
+      }
+    },
+  };
+}
+
+// The hop's paint on the runway: an amber lift-off line across it, the landing spot as a white box
+// with an amber centre bar, and a striped pylon under each low ring so its height reads against
+// the ground. Laid out from core/hop.js in the runway frame; rebuilt when the hop's course changes.
+export function createHopMarks(scene, hop, world) {
+  const root = new THREE.Group();
+  root.name = 'hop-marks';
+  root.visible = false;
+  scene.add(root);
+  const paint = (color) => new THREE.MeshBasicMaterial({ color, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, depthWrite: false, transparent: true, opacity: 0.95 });
+  const amber = paint(0xffb02e);
+  const white = paint(0xf4f4ee);
+  const pylonMat = new THREE.MeshLambertMaterial({ color: 0xff7a1a, emissive: 0x401800 });
+  let drawn = -1;
+
+  function strip(mat, along, across, length, width) {
+    const rw = world.runway;
+    const p = rw.toWorld(along, across);
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(width, length).rotateX(-Math.PI / 2), mat);
+    m.position.set(p.x, rw.elevation + 0.07, p.z);
+    m.rotation.y = -rw.heading;
+    root.add(m);
+  }
+
+  function rebuild() {
+    for (const c of [...root.children]) {
+      root.remove(c);
+      c.geometry.dispose();
+    }
+    const rw = world.runway;
+    strip(amber, hop.liftoffLine, 0, 3, rw.width * 0.92);
+    const s = HOP.spot;
+    const a = hop.spotAlong;
+    for (const side of [-1, 1]) {
+      strip(white, a + side * s.length / 2, 0, 1.2, s.width);
+      strip(white, a, side * s.width / 2, s.length, 1.2);
+    }
+    strip(amber, a, 0, s.length * 0.5, 1.6);
+    for (const g of hop.course.gates) {
+      const base = world.groundHeight(g.centre.x, g.centre.z);
+      const h = Math.max(1, g.centre.y - g.radius - base - 1);
+      const pylon = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.6, h, 8).translate(0, h / 2, 0), pylonMat);
+      pylon.position.set(g.centre.x, base, g.centre.z);
+      root.add(pylon);
+    }
+  }
+
+  return {
+    update(visible) {
+      root.visible = visible;
+      if (!visible) return;
+      const key = `${hop.course.revision}:${world.field.id}`;
+      if (key !== drawn) {
+        drawn = key;
+        rebuild();
       }
     },
   };

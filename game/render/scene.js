@@ -98,7 +98,7 @@ export function createScene(scene, renderer, world, travel) {
   const anisotropy = renderer.capabilities.getMaxAnisotropy();
   const airports = AIRFIELDS.map((f) => createAirport(scene, f, heightAt, anisotropy));
   const cities = CITIES.map((c) => createCity(scene, c, heightAt));
-  createForest(scene, world.ground);
+  const forest = createForest(scene, world.ground);
   const lava = createLavaPool(scene, heightAt);
   const rings = createGateRings(scene, world.course);
   const beacons = createBeacons(scene, travel, world.groundHeight);
@@ -110,6 +110,12 @@ export function createScene(scene, renderer, world, travel) {
     cities,
     rings,
     beacons,
+    setQuality(profile) {
+      terrain.setQuality(profile);
+      sea.setQuality(profile);
+      sky.setQuality(profile);
+      forest.visible = profile.id !== 'low';
+    },
     // Follow the core: a moved terrain patch or a rebuilt course redraws here.
     sync() {
       terrain.sync();

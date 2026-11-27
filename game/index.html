@@ -34,11 +34,26 @@
   .hg-mode b { color: #fff; }
   .hg-mode span { color: #b9c9c1; font-size: 12px; }
   .hg-mode.on { border-color: #ffc23a; background: rgba(30, 24, 8, 0.78); }
-  .hg-cards { position: absolute; left: 28px; right: 28px; bottom: 74px; display: flex; gap: 12px; }
+  .hg-mode em { color: #7fa898; font-size: 11px; font-style: normal; letter-spacing: 0.06em; }
+  .hg-mode.other { opacity: 0.6; }
+  .hg-banner {
+    position: absolute; left: 380px; top: 26px; background: rgba(30, 24, 8, 0.82); border: 1px solid #ffc23a;
+    border-radius: 5px; padding: 7px 12px; display: flex; flex-direction: column; gap: 2px;
+  }
+  .hg-banner b { color: #ffd27a; letter-spacing: 0.08em; }
+  .hg-banner span { color: #e8dcc0; font-size: 12px; }
+  .hg-cards { position: absolute; left: 28px; right: 28px; bottom: 74px; display: flex; gap: 18px; }
+  .hg-group { display: flex; flex-direction: column; gap: 5px; }
+  .hg-civil { flex: 5; }
+  .hg-fighter { flex: 1.15; }
+  .hg-group-label { font-size: 11px; letter-spacing: 0.14em; color: #a8ffd2; text-shadow: 0 1px 4px rgba(0,0,0,0.8); }
+  .hg-fighter .hg-group-label { color: #ffb08a; }
+  .hg-row { display: flex; gap: 10px; }
   .hg-card {
     flex: 1; background: rgba(6, 16, 22, 0.72); border: 1px solid rgba(168, 255, 210, 0.25); border-radius: 6px;
-    padding: 10px 12px; display: flex; flex-direction: column; gap: 2px;
+    padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; min-width: 0;
   }
+  .hg-fighter .hg-card { border-color: rgba(255, 150, 110, 0.45); background: rgba(24, 12, 10, 0.75); }
   .hg-card b { font-size: 15px; color: #ffffff; }
   .hg-card i { color: #a8ffd2; font-style: normal; margin-bottom: 4px; }
   .hg-card span { color: #b9c9c1; font-size: 12px; }
@@ -54,6 +69,13 @@
     background: #ffc23a; color: #1b1405; font-weight: 700; padding: 8px 18px; border-radius: 4px; letter-spacing: 0.06em; white-space: nowrap;
   }
   #status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  #quality-control {
+    position: fixed; z-index: 4; right: 12px; bottom: 14px; display: flex; align-items: center; gap: 6px;
+    padding: 4px 6px; border: 1px solid rgba(168,255,210,.34); border-radius: 4px;
+    background: rgba(4,13,18,.78); color: #a8ffd2; font: 600 10px/1 ui-monospace, Menlo, Consolas, monospace;
+    letter-spacing: .08em;
+  }
+  #quality { color: #f3fff8; background: #101c22; border: 1px solid #547568; border-radius: 3px; font: inherit; padding: 2px 3px; }
 </style>
 <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
 </head>
@@ -61,6 +83,9 @@
 <canvas id="view" aria-label="Skyward Vector: fly gate sorties, combat sorties or free travel in a light prop, a turboprop, a twin jet or a four-engine widebody over a volcanic archipelago and three coastal cities"></canvas>
 <canvas id="hud" aria-hidden="true"></canvas>
 <div id="hangar"></div>
+<label id="quality-control">GRAPHICS
+  <select id="quality" aria-label="Graphics quality"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select>
+</label>
 <div id="boot">SKYWARD VECTOR · booting…</div>
 <p id="status" role="status" aria-live="polite"></p>
 <script>

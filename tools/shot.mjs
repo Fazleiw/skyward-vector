@@ -4,6 +4,7 @@
 // error, uncaught exception, failed load and any request that leaves the local server.
 //
 //   node tools/shot.mjs cover approach --out screenshots --format jpeg --quality 82
+//   node tools/shot.mjs approach --out screenshots --format jpeg --quality 88 --quality-tier high
 //   node tools/shot.mjs all --out /tmp/shots
 import { spawn } from 'node:child_process';
 import { createReadStream, mkdirSync, mkdtempSync, statSync, writeFileSync } from 'node:fs';
@@ -15,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 const here = fileURLToPath(new URL('.', import.meta.url));
 const gameRoot = resolve(here, '..', 'game');
 const CHROME = process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
-const ALL = ['cover', 'cockpit', 'combat', 'travel', 'walk', 'approach', 'kestrel', 'kepodang', 'alap', 'kestrelCockpit', 'alapCockpit', 'hangar', 'jakartaOverview', 'duskOverview'];
+const ALL = ['cover', 'fighter', 'deckDusk', 'capung', 'fighterCockpit', 'capungCockpit', 'capungProp', 'walkAisle', 'cockpit', 'travel', 'walk', 'approach', 'kestrel', 'kepodang', 'alap', 'kestrelCockpit', 'alapCockpit', 'hangar', 'jakartaOverview', 'duskOverview'];
 
 const args = process.argv.slice(2);
 const opt = (name, fallback) => {
@@ -30,6 +31,7 @@ const width = Number(opt('width', 1280));
 const height = Number(opt('height', 720));
 const format = opt('format', 'png');
 const quality = Number(opt('quality', 85));
+const qualityTier = opt('quality-tier', '');
 const timeoutMs = Number(opt('timeout', 300000));
 const prefix = opt('prefix', '');
 const names = args.length === 0 || args.includes('all') ? ALL : args;
@@ -131,7 +133,9 @@ async function capture(cdp, origin, name) {
   for (const d of ['Runtime.enable', 'Log.enable', 'Page.enable', 'Network.enable']) await cdp.send(d, {}, sessionId);
   await cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }, sessionId);
   const t0 = Date.now();
-  await cdp.send('Page.navigate', { url: `${origin}/index.html?shot=${name}` }, sessionId);
+  const query = new URLSearchParams({ shot: name });
+  if (qualityTier) query.set('quality', qualityTier);
+  await cdp.send('Page.navigate', { url: `${origin}/index.html?${query}` }, sessionId);
   let ready = false;
   while (Date.now() - t0 < timeoutMs) {
     await sleep(500);
@@ -154,7 +158,8 @@ async function capture(cdp, origin, name) {
   await sleep(400);
   const shotOpts = format === 'jpeg' ? { format: 'jpeg', quality } : { format: 'png' };
   const { data } = await cdp.send('Page.captureScreenshot', shotOpts, sessionId);
-  const file = join(outDir, `${prefix}${name}.${format === 'jpeg' ? 'jpg' : 'png'}`);
+  const tierSuffix = qualityTier ? `-${qualityTier}` : '';
+  const file = join(outDir, `${prefix}${name}${tierSuffix}.${format === 'jpeg' ? 'jpg' : 'png'}`);
   writeFileSync(file, Buffer.from(data, 'base64'));
   await cdp.send('Target.closeTarget', { targetId });
   return { file, seconds: (Date.now() - t0) / 1000, problems, bytes: statSync(file).size };

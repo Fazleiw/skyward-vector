@@ -9,8 +9,9 @@
 // strip, because the panel in front of the pilot carries the gauges. Every number comes straight
 // from core state; units turn into knots and feet here and nowhere else.
 import * as THREE from 'three';
-import { HUD, PALETTE, UNITS, WORLD } from '../core/config.js';
+import { HOP, HUD, PALETTE, UNITS, WORLD } from '../core/config.js';
 import { AIRFIELDS, CITY_SITES } from '../core/world.js';
+import { drawRadarScope } from './radar.js';
 
 const C = PALETTE;
 
@@ -425,6 +426,36 @@ export function createHud(canvas, world) {
     return h;
   }
 
+  // The Capung hop: the run as a checklist, the clock, and the local best.
+  function hopPanel(s, x, y, maxH) {
+    const hop = s.hop;
+    const w = 290;
+    const lh = 17;
+    const rows = [];
+    const lift = hop.liftoffAt;
+    rows.push([lift !== null && lift <= HOP.liftoffLine ? 'done' : lift !== null ? 'miss' : 'open', `Airborne before the line${lift !== null ? ` · ${Math.round(lift)} M` : ''}`]);
+    hop.course.gates.forEach((g, i) => {
+      const st = g.result === 'threaded' ? 'done' : g.result === 'missed' ? 'miss' : i === hop.ringIndex ? 'next' : 'open';
+      rows.push([st, `Ring ${i + 1}${g.result === 'missed' ? ' · missed' : ''}`]);
+    });
+    rows.push([hop.phase === 'done' ? 'done' : 'open', 'Land in the box and stop']);
+    const h = Math.min(maxH, rows.length * lh + 92);
+    plate(ctx, x, y, w, h);
+    text(ctx, `${s.spec.name.toUpperCase()} · ${s.field.name.toUpperCase()}`, x + 12, y + 18, 11, C.hudDim);
+    text(ctx, hop.phase === 'done' ? `HOP COMPLETE · ${fmt(hop.result.score)}` : 'CAPUNG HOP', x + 12, y + 38, 14, C.hud, 'left', '700');
+    rows.forEach(([st, label], i) => {
+      const yy = y + 58 + i * lh;
+      if (yy > y + h - 40) return;
+      const color = st === 'done' ? '#5cff8a' : st === 'miss' ? C.hudAmber : st === 'next' ? '#ffd27a' : C.hudDim;
+      text(ctx, `${st === 'done' ? '■' : st === 'next' ? '▶' : st === 'miss' ? '×' : '□'} ${label}`, x + 12, yy, 12, color, 'left', st === 'next' ? '700' : '600');
+    });
+    const t = hop.phase === 'done' ? hop.result.time : hop.time;
+    text(ctx, `TIME ${t.toFixed(1)} S · RINGS ${hop.threaded}/${hop.course.gates.length}`, x + 12, y + h - 28, 13, '#ffd27a', 'left', '700');
+    const best = s.best ? `BEST ${fmt(s.best.score)} · ${s.best.time.toFixed(1)} S` : 'BEST —';
+    text(ctx, `${best} · ${s.records === 'saved' ? 'SAVED' : 'THIS SESSION ONLY'}`, x + 12, y + h - 10, 11, C.hudDim, 'left', '700');
+    return h;
+  }
+
   function minimapPanel(s, x, y, size) {
     if (!minimap) minimap = buildMinimap(size);
     plate(ctx, x - 4, y - 4, size + 8, size + 24);
@@ -439,6 +470,12 @@ export function createHud(canvas, world) {
         ctx.beginPath();
         ctx.arc(px, py, 3, 0, Math.PI * 2);
         ctx.fill();
+      });
+    } else if (s.mode === 'hop') {
+      s.hop.course.gates.forEach((g) => {
+        const [gx, gy] = toMap(g.centre);
+        ctx.fillStyle = g.state === 'next' ? '#ffc23a' : g.state === 'done' ? '#7d9a8c' : '#6acbff';
+        ctx.fillRect(gx - 1.5, gy - 1.5, 3, 3);
       });
     } else if (s.mode === 'combat' && s.combat) {
       for (const t of s.combat.liveTargets) {
@@ -626,25 +663,50 @@ export function createHud(canvas, world) {
     });
   }
 
-  function headUpStrip(f, cx, y, walk) {
+  // The slim lit strip across the top in the seat: speed, heading, altitude, vertical speed. Smaller
+  // than the chase readouts and on a lighter plate, so the windscreen stays the picture.
+  function headUpStrip(f, cx, y, walk, area) {
     const cells = [
       ['SPD KT', fmt(f.airspeed * UNITS.KT)],
       ['HDG', `${String(Math.round(f.heading) % 360).padStart(3, '0')}°`],
       ['ALT FT', fmt(f.altitude * UNITS.FT)],
       ['VS FPM', `${f.verticalSpeed >= 0 ? '+' : '−'}${fmt(Math.abs(Math.round((f.verticalSpeed * UNITS.FPM) / 10) * 10))}`],
     ];
-    const size = Math.round(HUD.primarySize * 0.72);
-    const w = size * 3.7;
-    const hh = size * 1.75;
+    const size = Math.round(HUD.primarySize * 0.56);
+    const w = size * 3.6;
+    const hh = size * 1.7;
     const x0 = cx - (cells.length * w) / 2;
-    plate(ctx, x0 - 6, y, cells.length * w + 12, hh, 6, 'rgba(3, 10, 14, 0.78)');
+    plate(ctx, x0 - 6, y, cells.length * w + 12, hh, 6, 'rgba(3, 10, 14, 0.6)');
     glowFrame(ctx, x0 - 6, y, cells.length * w + 12, hh);
     cells.forEach(([k, val], i) => {
-      text(ctx, k, x0 + i * w + w / 2, y + 16, 12, C.hudDim, 'center', '700');
-      glowText(ctx, val, x0 + i * w + w / 2, y + hh - 12, i === 3 ? size * 0.7 : size);
+      text(ctx, k, x0 + i * w + w / 2, y + 14, 11, C.hudDim, 'center', '700');
+      glowText(ctx, val, x0 + i * w + w / 2, y + hh - 10, i === 3 ? size * 0.7 : size);
     });
-    if (walk) text(ctx, 'WALK · WASD MOVE · MOUSE LOOK · X CROUCH · C RETURN TO SEAT', cx, y + hh + 20, 12, C.hudAmber, 'center', '700');
+    if (walk) text(ctx, `WALK · ${(area || '').toUpperCase()} · WASD MOVE · MOUSE LOOK · X CROUCH · C SEAT · AP HOLDING`, cx, y + hh + 20, 12, C.hudAmber, 'center', '700');
     return y + hh;
+  }
+
+  // In the seat: throttle, engine, gear, fuel and hull as one compact row at the bottom, so status
+  // survives without the chase gauges.
+  function statusRow(s, cx, y) {
+    const f = s.flight;
+    const ro = f.engineReadout();
+    const cells = [
+      ['THR', `${Math.round(f.throttle * 100)}%`, C.hud],
+      [ro.label, `${fmt(ro.value)}${ro.unit}`, C.hud],
+      ['GEAR', f.f.fixedGear ? 'FIXED' : f.gear === 0 ? 'DN' : f.gear < 1 ? '···' : 'UP', f.gear === 0 ? '#5cff8a' : f.gear < 1 ? C.hudAmber : C.hudDim],
+      ['FUEL', `${Math.round(f.fuel * 100)}%`, f.fuel < 0.15 ? C.hudAmber : C.hud],
+      ['HULL', `${Math.round(f.hull)}%`, f.hull < 40 ? C.hudRed : f.hull < 75 ? C.hudAmber : C.hud],
+    ];
+    if (f.onGround && f.brake) cells.push(['BRAKE', 'SET', C.hudAmber]);
+    if (f.stallWarning) cells.push(['STALL', '!', C.hudRed]);
+    const cw = 76;
+    const x0 = cx - (cells.length * cw) / 2;
+    plate(ctx, x0 - 4, y, cells.length * cw + 8, 32, 5, 'rgba(3, 10, 14, 0.6)');
+    cells.forEach(([k, v, col], i) => {
+      text(ctx, k, x0 + i * cw + cw / 2, y + 12, 9, C.hudDim, 'center', '700');
+      text(ctx, v, x0 + i * cw + cw / 2, y + 27, 13, col, 'center', '700');
+    });
   }
 
   // --- frame ----------------------------------------------------------------------------------
@@ -664,16 +726,23 @@ export function createHud(canvas, world) {
 
       const tapeH = Math.min(250, h * 0.34);
       const panelMax = Math.max(120, h * 0.52 - tapeH / 2 - m - 34);
-      const panel = s.mode === 'travel' ? travelPanel : missionPanel;
-      panel(s, m, m, inside ? h * 0.42 : panelMax);
-      minimapPanel(s, w - m - mapSize, m, mapSize);
-      if (combat) targetBoxes(s, w, h);
+      const panel = s.mode === 'travel' ? travelPanel : s.mode === 'hop' ? hopPanel : missionPanel;
+      // Inside, the overlay steps back: the panel, the glass and the combiner carry the flying, so
+      // the mission card and the map shrink and dim and the chase tapes give way to one slim strip.
+      if (inside) ctx.globalAlpha = 0.82;
+      panel(s, m, m, inside ? h * 0.36 : panelMax);
+      minimapPanel(s, w - m - (inside ? Math.round(mapSize * 0.72) : mapSize), m, inside ? Math.round(mapSize * 0.72) : mapSize);
+      ctx.globalAlpha = 1;
+      const fighterSeat = inside && s.view === 'cockpit' && s.spec.category === 'fighter';
+      if (combat && !fighterSeat) targetBoxes(s, w, h);
 
       if (inside) {
-        const below = headUpStrip(f, w / 2, m, s.view === 'walk');
+        // The fighter's HUD is on the combiner glass; everyone else keeps a slim lit strip on top.
+        const below = fighterSeat ? m + 8 : headUpStrip(f, w / 2, m, s.view === 'walk', s.walkArea);
         messages(s, w / 2, below + (s.view === 'walk' ? 36 : 12));
-        navCue(s, w, h);
-        if (combat) weaponsPanel(s, w / 2, h - m - 80);
+        if (!fighterSeat) navCue(s, w, h);
+        statusRow(s, w / 2, h - m - 44);
+        if (combat && !fighterSeat) weaponsPanel(s, w / 2, h - m - 104);
       } else {
         const cy = h * 0.52;
         const below = headingTape(f, s.nav, w / 2, m, Math.min(420, w * 0.32));
@@ -717,18 +786,40 @@ export function createHud(canvas, world) {
         }
         messages(s, w / 2, below + 10);
         navCue(s, w, h);
+        // A compact right-side heading-up scope, clear of the altitude/VSI tape and lower status
+        // bars. The fighter seat already has the same scope physically on its right MFD.
+        const radarSize = Math.round(Math.min(174, h * 0.235));
+        drawRadarScope(ctx, { x: w - m - HUD.tapeWidth - radarSize - 58, y: h - m - radarSize - 42, size: radarSize }, {
+          flight: f, combat: combat || null, nav: combat ? null : s.nav, rangeNm: s.radarRangeNm,
+        });
       }
 
-      const hint = s.view === 'walk' ? '' : `${s.view.toUpperCase()} VIEW · C CAMERA · G GEAR · SHIFT/CTRL THROTTLE${combat ? ' · SPACE GUN · F MISSILE' : ''} · H HELP${s.muted ? ' · MUTED' : ''}`;
-      if (hint) text(ctx, hint, w / 2, h - 6, 10, C.hudDim, 'center');
+      // One line of what the keys do in this view, so nothing has to be remembered.
+      const gearKey = f.f.fixedGear ? '' : ' · G GEAR';
+      const hint = {
+        walk: '',
+        cockpit: `COCKPIT · DRAG LOOK · V CENTRE · I ${s.inspect ? 'BACK' : 'PANEL'} · C ${s.spec.cockpit.walk ? 'STAND UP' : 'CHASE'} · Y RADAR RANGE · SHIFT/CTRL THROTTLE${gearKey}${combat ? ' · SPACE GUN · F MSL' : ''} · H HELP`,
+        chase: `CHASE · DRAG ${s.orbiting ? 'ORBIT · V CENTRE' : 'TO ORBIT'} · C COCKPIT · Y RADAR RANGE · SHIFT/CTRL THROTTLE${gearKey}${combat ? ' · SPACE GUN · F MISSILE' : ''}${s.mode === 'hop' ? ' · R RETRY' : ' · T CAPUNG HOP'} · H HELP`,
+      }[s.view] ?? `${s.view.toUpperCase()} · H HELP`;
+      if (hint) text(ctx, `${hint}${s.muted ? ' · MUTED' : ''}`, w / 2, h - 6, 10, C.hudDim, 'center');
       if (s.paused) {
         plate(ctx, w / 2 - 90, h / 2 - 24, 180, 40);
         text(ctx, 'PAUSED · P', w / 2, h / 2 + 3, 18, C.hudAmber, 'center', '700');
       }
       if (s.help) {
-        const lines = ['W/S ↑/↓  pitch', 'A/D ←/→  roll', 'Q/E  yaw', 'SHIFT/CTRL  throttle', 'SPACE  brake (ground) · gun (air)', 'F  missile   B  parking brake', 'G  gear   C  camera (chase/cockpit/walk)', 'R  reset   M  mute   P  pause', 'WALK: WASD + mouse, X crouch'];
-        plate(ctx, w / 2 - 180, h / 2 - 120, 360, lines.length * 22 + 20);
-        lines.forEach((l, i) => text(ctx, l, w / 2 - 160, h / 2 - 92 + i * 22, 13, C.hud));
+        const lines = [
+          'FLY   W/S ↑/↓ pitch · A/D ←/→ roll · Q/E yaw',
+          '      SHIFT/CTRL (+/−) throttle · G gear · B parking brake',
+          '      SPACE brake on the ground' + (combat ? ' · gun in the air · F missile' : ''),
+          'LOOK  drag the mouse (any button) · V or double-click centres',
+          '      I leans in to read the panel · the head leans on a shoulder check',
+          'VIEW  C chase → cockpit → walk (airliners, parked or high)',
+          'WALK  WASD move · mouse look · X crouch · C back to the seat',
+          '      the autopilot holds wings level and altitude meanwhile',
+          'GAME  Y radar range · R restart · T Capung hop · ESC hangar · P pause · M mute',
+        ];
+        plate(ctx, w / 2 - 290, h / 2 - 130, 580, lines.length * 22 + 24);
+        lines.forEach((l, i) => text(ctx, l, w / 2 - 270, h / 2 - 102 + i * 22, 13, C.hud));
       }
     },
   };

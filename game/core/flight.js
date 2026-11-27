@@ -109,6 +109,10 @@ export class FlightModel {
 
   toggleGear() {
     if (this.crashed) return;
+    if (this.f.fixedGear) {
+      this.events.push({ type: 'gearFixed' }); // the ultralight's legs are welded to the pod
+      return;
+    }
     if (this.onGround && this.gearTarget === 0) {
       this.events.push({ type: 'gearLocked' }); // the squat switch keeps the gear down on the ground
       return;
@@ -281,7 +285,11 @@ export class FlightModel {
       return;
     }
 
-    if (this.pos.y > contact + 0.02) {
+    // Off the wheels once above them, or once the wing carries the weight and the aircraft is rising:
+    // re-seating it on the runway every substep would hold a light aircraft down while its vertical
+    // speed built up unseen, and bleed off the angle of attack it rotated to.
+    const rising = this.onGround && this.vel.y > 0.3 && L > W;
+    if (this.pos.y > contact + 0.02 || rising) {
       if (this.onGround) {
         this.onGround = false;
         this.events.push({ type: 'liftoff', speed: this.vel.length() });

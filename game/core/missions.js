@@ -82,6 +82,7 @@ export class Missions {
     }
     if (e.type === 'fuelOut') this.say('FUEL EXHAUSTED · ENGINES SPOOLING DOWN', 'bad', 6);
     if (e.type === 'gearLocked') this.say('GEAR HANDLE LOCKED ON THE GROUND', 'warn');
+    if (e.type === 'gearFixed') this.say('FIXED GEAR · NOTHING TO RETRACT', 'info', 2);
     if (e.type === 'tailStrike') this.say('TAIL STRIKE', 'bad');
     if (e.type === 'damage' && (e.cause === 'overstress' || e.cause === 'overspeed')) this.say(`${e.cause === 'overstress' ? 'OVER G' : 'OVERSPEED'} · HULL ${Math.round(e.hull)}%`, 'warn', 2);
     if (e.type === 'touchdown') {
@@ -129,7 +130,7 @@ export class Missions {
     for (const m of this.messages) m.age += dt;
     this.messages = this.messages.filter((m) => m.age < m.ttl);
     // Travel has no mission clock: missions only carry the message line there.
-    if (this.complete || this.failed || this.mode === 'travel') {
+    if (this.complete || this.failed || this.mode === 'travel' || this.mode === 'hop') {
       this.prevPos.copy(f.pos);
       return cues;
     }
@@ -138,8 +139,11 @@ export class Missions {
 
     if (m.id === 'departure') {
       this.tick('throttle', f.throttle >= 0.9 || (f.engine.kind === 'jet' ? f.n1 > 0.9 : f.rpm >= f.engine.max * 0.92));
-      this.tick('rotate', !f.onGround && this.liftoffSpeed !== null && this.liftoffSpeed >= f.f.rotateSpeed * 0.95);
-      this.tick('gearUp', !f.onGround && f.gearTarget === 1 && f.gear >= 0.99);
+      // A lift-off at Vr ticks at once. An early, ballooned lift-off still ticks once the aircraft
+      // is plainly flying (at Vr and clear of the ground), so it can never strand the departure.
+      const flying = f.airspeed >= f.f.rotateSpeed && f.agl * UNITS.FT >= 35;
+      this.tick('rotate', !f.onGround && this.liftoffSpeed !== null && (this.liftoffSpeed >= f.f.rotateSpeed * 0.95 || flying));
+      this.tick('gearUp', !f.onGround && (f.f.fixedGear || (f.gearTarget === 1 && f.gear >= 0.99)));
       this.tick('climb', !f.onGround && f.agl * UNITS.FT >= f.f.climbAglFt);
       const kind = world.sortie.departure.kind;
       const gone = kind === 'ridge' ? world.spineSide(f.pos.x, f.pos.z) > 0 : f.pos.z < coastZ(f.pos.x) - 500 && world.heightAt(f.pos.x, f.pos.z) < 0;

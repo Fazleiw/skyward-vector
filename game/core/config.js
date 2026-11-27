@@ -136,6 +136,7 @@ export const CITIES = [
 export const FLEET = {
   kestrel: {
     id: 'kestrel', name: 'SV-2 Kestrel', role: 'Light single prop · trainer', tag: 'SV-2',
+    category: 'civil', classLabel: 'Light single',
     body: { length: 7.82, radius: 0.64, noseZ: -3.52, nose: 'cowl', noseLength: 0.15, tailLength: 0.56, tailTip: 0.12, tailRise: 0.08, heightScale: 1.12, canopy: 'bubble', cabin: null, hump: null },
     wing: { semiSpan: 5.3, root: 0.35, rootChord: 1.81, tipChord: 0.7, rootLE: -0.95, sweep: 11.4 * DEG, dihedral: 5 * DEG, y: -0.42, thickness: 0.17, segments: 1, winglet: null, tipAccent: 4.5 },
     tail: { type: 'H', finHeight: 1.05, finBelow: 0.42, finRootChord: 0.68, finTipChord: 0.3, finSweep: 20 * DEG, finLE: 3.5, stabSpan: 1.9, stabRootChord: 0.91, stabTipChord: 0.48, stabSweep: 11 * DEG, stabLE: 3.25, stabY: 0.08 },
@@ -146,7 +147,7 @@ export const FLEET = {
     cockpit: {
       eye: [0, 0.98, -0.35], deck: { width: 1.05, floor: 0.12, ceiling: 1.35, front: -1.2, back: 0.45 },
       seats: 1, panel: 'steam', overhead: false, door: false, crewRest: false, cabin: null, canopy: true,
-      walk: [{ min: [-0.25, 0.9, -0.6], max: [0.25, 1.15, 0.1] }],
+      walk: null, seatedReason: 'SEATED UNDER THE CANOPY',
     },
     flight: {
       massEmpty: 2450, fuelMass: 160, wingArea: 12,
@@ -164,8 +165,77 @@ export const FLEET = {
       stoppedSpeed: 1.5, minRunway: 800, climbAglFt: 500, flex: 0, speedScale: 1,
     },
   },
+  // The ultralight: a glazed pod slung under a strut-braced high wing, a slim tail boom and a
+  // two-blade tractor prop. Light enough that the hop challenge is flown at 40 knots and 50 feet.
+  // The prop axis sits at the model origin, so gearHeight - propRadius is the tip's ground clearance.
+  capung: {
+    id: 'capung', name: 'SV-1 Capung', role: 'Ultralight · glazed pod, high wing · short field', tag: 'SV-1',
+    category: 'civil', classLabel: 'Ultralight',
+    body: { length: 5.6, radius: 0.42, noseZ: -2.35, nose: 'cowl', noseLength: 0.16, tailLength: 0.62, tailTip: 0.12, tailRise: 0.18, heightScale: 1.12, canopy: 'pod', cabin: null, hump: null },
+    wing: { semiSpan: 4.9, root: 0.0, rootChord: 1.32, tipChord: 0.9, rootLE: -0.72, sweep: 0, dihedral: 1.5 * DEG, y: 1.14, thickness: 0.12, segments: 1, winglet: null, tipAccent: 3.9, struts: { x: 2.1, bodyY: -0.3, bodyX: 0.34 } },
+    tail: { type: 'conventional', finHeight: 0.95, finBelow: 0, finRootChord: 0.78, finTipChord: 0.4, finSweep: 22 * DEG, finLE: 2.0, stabSpan: 1.45, stabRootChord: 0.66, stabTipChord: 0.42, stabSweep: 6 * DEG, stabLE: 2.25, stabY: 0.02 },
+    engines: [{ kind: 'nose-prop', z: -2.48, propRadius: 0.82, blades: 2, tip: 0xf0a02a }],
+    gear: { nose: { z: -1.65, attachY: -0.36, radius: 0.17, wheels: 1 }, mains: [{ x: 0.95, z: 0.1, attachY: -0.34, radius: 0.22, wheels: 1, fold: 'fixed' }] },
+    livery: { top: 0xf2f5ef, bottom: 0xf2f5ef, cheat: 0xf0a02a, accent: 0x1f8f80, trim: 0x2a3438, engine: 0x1f8f80, glazing: 0x2a4450 },
+    chase: { distance: 12, height: 3.2, lookAhead: 18 },
+    cockpit: {
+      eye: [0, 0.9, -0.55], deck: { width: 0.82, floor: -0.35, ceiling: 1.06, front: -1.55, back: 0.25 },
+      seats: 1, panel: 'ultralight', overhead: false, door: false, crewRest: false, cabin: null, canopy: true, showHull: true,
+      walk: null, seatedReason: 'STRAPPED INTO THE POD',
+    },
+    flight: {
+      massEmpty: 280, fuelMass: 40, wingArea: 13.5,
+      CL0: 0.35, CLalpha: 4.6, alphaStall: 14 * DEG, CLpostStall: 0.75, stallFalloff: 6 * DEG,
+      CD0: 0.062, inducedK: 0.06, CDgear: 0.02, CDstall: 0.34, sideForce: 3.0, // struts and fixed legs: a draggy, slow airframe
+      engine: { kind: 'prop', count: 1, power: 30000, thrustStatic: 1500, efficiency: 0.72, idle: 900, max: 3300, spool: 0.9, unit: 'RPM' },
+      rotateSpeed: 21, approachSpeed: 22, vne: 50, gLimit: 4.0, gLimitNeg: -2.0, gDamage: 14, overspeedDamage: 5,
+      fuelBurnFull: 1 / 420, fuelBurnIdle: 0.1,
+      pitchRate: 1.3, rollRate: 2.4, yawRate: 0.8, controlTau: 0.12,
+      authoritySpeed: 26, authorityMin: 0.2, authorityMax: 1.3,
+      alphaStability: 2.6, alphaTrim: 3 * DEG, betaStability: 2.6,
+      gearHeight: 0.98, fixedGear: true, rollingMu: 0.035, brakeMu: 0.5, bellyMu: 0.65, steerRate: 0.8,
+      tailStrike: 14 * DEG, gearTime: 1.2,
+      touchSoft: 0.8, touchSafe: 2.2, touchHard: 3.6, touchMaxBank: 16 * DEG, touchMaxPitch: 16 * DEG, touchMinPitch: -6 * DEG,
+      stoppedSpeed: 1.0, minRunway: 300, climbAglFt: 150, flex: 0, speedScale: 0.5,
+    },
+  },
+  // The fighter: an original agile single-seat twin-engine jet with a bubble canopy, a pointed nose,
+  // cheek intakes, a cropped delta wing and two canted fins. It flies the training range only; its
+  // targets are game drones and range props, and its weapons are arcade abstractions.
+  walet: {
+    id: 'walet', name: 'SV-7 Walet', role: 'Agile twin-tail fighter · training range', tag: 'SV-7',
+    category: 'fighter', classLabel: 'Fighter jet',
+    body: { length: 14.6, radius: 0.78, noseZ: -7.6, nose: 'pointed', noseLength: 0.3, tailLength: 0.14, tailTip: 0.62, tailRise: 0.05, heightScale: 0.9, canopy: 'fighter', cabin: null, hump: null, intakes: { z: -2.6, length: 4.2 } },
+    wing: { semiSpan: 4.7, root: 0.62, rootChord: 5.4, tipChord: 1.15, rootLE: -1.4, sweep: 42 * DEG, dihedral: -2 * DEG, y: -0.12, thickness: 0.16, segments: 1, winglet: null, tipAccent: 0 },
+    tail: { type: 'twin', finHeight: 2.35, finBelow: 0, finRootChord: 2.5, finTipChord: 0.9, finSweep: 42 * DEG, finLE: 3.2, finX: 0.95, finCant: 22 * DEG, stabSpan: 2.7, stabRootChord: 2.1, stabTipChord: 0.8, stabSweep: 40 * DEG, stabLE: 4.4, stabY: -0.05 },
+    engines: [{ kind: 'jet-internal', xs: [0.42], radius: 0.4 }],
+    gear: { nose: { z: -4.6, attachY: -0.6, radius: 0.24, wheels: 1 }, mains: [{ x: 1.35, z: 0.9, attachY: -0.5, radius: 0.34, wheels: 1, fold: 'in' }] },
+    livery: { top: 0x75828f, bottom: 0xb9c3cc, cheat: 0xf0a02a, accent: 0x3d4a57, trim: 0x22292f, engine: 0x4a4f55, glazing: 0x3a3320 },
+    chase: { distance: 24, height: 5.5, lookAhead: 40 },
+    cockpit: {
+      eye: [0, 0.98, -4.15], deck: { width: 0.92, floor: -0.2, ceiling: 1.45, front: -5.2, back: -3.3 },
+      seats: 1, panel: 'fighter', overhead: false, door: false, crewRest: false, cabin: null, canopy: true, showHull: false, glare: 0.2,
+      walk: null, seatedReason: 'STRAPPED TO THE EJECTION SEAT',
+    },
+    flight: {
+      massEmpty: 8600, fuelMass: 2600, wingArea: 32,
+      CL0: 0.3, CLalpha: 3.7, alphaStall: 22 * DEG, CLpostStall: 0.7, stallFalloff: 8 * DEG,
+      CD0: 0.021, inducedK: 0.11, CDgear: 0.02, CDstall: 0.3, sideForce: 2.2,
+      engine: { kind: 'jet', count: 2, thrustStatic: 47000, lapse: 0.0009, idle: 0.24, spoolRate: 0.45, spoolTau: 0.7, unit: 'N1' },
+      rotateSpeed: 74, approachSpeed: 72, vne: 290, gLimit: 8, gLimitNeg: -3, gDamage: 12, overspeedDamage: 4,
+      fuelBurnFull: 1 / 480, fuelBurnIdle: 0.15,
+      pitchRate: 1.5, rollRate: 3.6, yawRate: 0.45, controlTau: 0.12,
+      authoritySpeed: 110, authorityMin: 0.12, authorityMax: 1.2,
+      alphaStability: 2.2, alphaTrim: 2 * DEG, betaStability: 2.0,
+      gearHeight: 1.62, rollingMu: 0.02, brakeMu: 0.5, bellyMu: 0.6, steerRate: 0.35,
+      tailStrike: 13 * DEG, gearTime: 2.4,
+      touchSoft: 1.0, touchSafe: 3.2, touchHard: 5.5, touchMaxBank: 10 * DEG, touchMaxPitch: 14 * DEG, touchMinPitch: -3 * DEG,
+      stoppedSpeed: 1.5, minRunway: 1200, climbAglFt: 1000, flex: 0, speedScale: 2.2,
+    },
+  },
   kepodang: {
     id: 'kepodang', name: 'SV-8 Kepodang', role: 'Twin turboprop · regional', tag: 'SV-8',
+    category: 'civil', classLabel: 'Regional airliner',
     body: { length: 27.2, radius: 1.42, noseZ: -12.0, nose: 'airliner', noseLength: 0.1, tailLength: 0.3, tailTip: 0.18, tailRise: 1.1, heightScale: 1.08, canopy: 'airliner', cabin: [0.3, 0.82], hump: null },
     wing: { semiSpan: 13.6, root: 0.9, rootChord: 2.7, tipChord: 1.45, rootLE: -1.5, sweep: 3 * DEG, dihedral: 0.5 * DEG, y: 1.32, thickness: 0.42, segments: 2, winglet: null, tipAccent: 0 },
     tail: { type: 'T', finHeight: 4.9, finBelow: 0, finRootChord: 4.0, finTipChord: 2.4, finSweep: 32 * DEG, finLE: 9.6, stabSpan: 3.9, stabRootChord: 1.9, stabTipChord: 1.1, stabSweep: 10 * DEG, stabLE: 0, stabY: 0 },
@@ -177,7 +247,7 @@ export const FLEET = {
       eye: [-0.55, 0.55, -9.9], deck: { width: 2.2, floor: -0.45, ceiling: 1.25, front: -10.9, back: -8.2 },
       seats: 2, panel: 'glass', overhead: true, door: true, crewRest: false, glare: 0.2,
       cabin: { from: -8.0, to: 8.5, width: 2.5, floor: -0.85, ceiling: 1.15, seatsLeft: 2, seatsRight: 2, pitch: 0.8 },
-      walk: [{ min: [-0.75, 0.75, -10.2], max: [0.75, 0.95, -8.5] }, { min: [-0.35, 0.75, -8.6], max: [0.35, 0.95, -7.6] }],
+      walk: [{ min: [-0.75, 0.75, -10.2], max: [0.75, 0.95, -8.5] }, { min: [-0.35, 0.75, -8.6], max: [0.35, 0.95, -7.6] }, { min: [-0.16, 0.62, -7.9], max: [0.16, 0.74, 7.6] }],
     },
     flight: {
       massEmpty: 17000, fuelMass: 3000, wingArea: 75,
@@ -197,6 +267,7 @@ export const FLEET = {
   },
   alap: {
     id: 'alap', name: 'SV-9 Alap', role: 'Narrowbody twin jet', tag: 'SV-9',
+    category: 'civil', classLabel: 'Narrowbody airliner',
     body: { length: 37.6, radius: 1.98, noseZ: -17.0, nose: 'airliner', noseLength: 0.1, tailLength: 0.27, tailTip: 0.2, tailRise: 1.3, heightScale: 1.06, canopy: 'airliner', cabin: [0.25, 0.86], hump: null },
     wing: { semiSpan: 17.0, root: 1.6, rootChord: 6.8, tipChord: 1.6, rootLE: -3.2, sweep: 27 * DEG, dihedral: 5.5 * DEG, y: -1.0, thickness: 0.5, segments: 2, winglet: { height: 2.4, cant: 10 * DEG, rootChord: 1.4, tipChord: 0.5, sweep: 35 * DEG }, tipAccent: 0 },
     tail: { type: 'conventional', finHeight: 6.0, finBelow: 0, finRootChord: 5.4, finTipChord: 1.9, finSweep: 38 * DEG, finLE: 13.4, stabSpan: 6.2, stabRootChord: 3.6, stabTipChord: 1.3, stabSweep: 30 * DEG, stabLE: 15.0, stabY: 0.4 },
@@ -208,7 +279,7 @@ export const FLEET = {
       eye: [-0.6, 0.75, -14.9], deck: { width: 3.0, floor: -0.45, ceiling: 1.45, front: -15.9, back: -12.9 },
       seats: 2, panel: 'glass', overhead: true, door: true, crewRest: false, glare: 0.3,
       cabin: { from: -12.6, to: 14, width: 3.5, floor: -0.95, ceiling: 1.35, seatsLeft: 3, seatsRight: 3, pitch: 0.8 },
-      walk: [{ min: [-1.0, 0.95, -15.3], max: [1.0, 1.15, -13.2] }, { min: [-0.4, 0.95, -13.3], max: [0.4, 1.15, -12.2] }],
+      walk: [{ min: [-1.0, 0.95, -15.3], max: [1.0, 1.15, -13.2] }, { min: [-0.4, 0.95, -13.3], max: [0.4, 1.15, -12.2] }, { min: [-0.18, 0.56, -12.5], max: [0.18, 0.68, 13.0] }],
     },
     flight: {
       massEmpty: 56000, fuelMass: 10000, wingArea: 122,
@@ -228,6 +299,7 @@ export const FLEET = {
   },
   rajawali: {
     id: 'rajawali', name: 'SV-40 Rajawali', role: 'Widebody four-engine · upper deck', tag: 'SV-40',
+    category: 'civil', classLabel: 'Widebody airliner',
     body: { length: 70.6, radius: 3.25, noseZ: -30.0, nose: 'airliner', noseLength: 0.09, tailLength: 0.24, tailTip: 0.3, tailRise: 2.2, heightScale: 1.12, canopy: 'airliner', cabin: [0.22, 0.86], hump: { from: 0.63, to: 0.955, height: 2.5, deck: [0.7, 0.92] } },
     wing: { semiSpan: 32.2, root: 3.0, rootChord: 14.5, tipChord: 4.0, rootLE: -6.5, sweep: 37.5 * DEG, dihedral: 7 * DEG, y: -2.4, thickness: 1.0, segments: 3, winglet: { height: 1.9, cant: 28 * DEG, rootChord: 3.0, tipChord: 0.9, sweep: 45 * DEG }, tipAccent: 0 },
     tail: { type: 'conventional', finHeight: 11.5, finBelow: 0, finRootChord: 11, finTipChord: 3.5, finSweep: 45 * DEG, finLE: 27.5, stabSpan: 11, stabRootChord: 7.2, stabTipChord: 2.6, stabSweep: 37 * DEG, stabLE: 30.5, stabY: 0.6 },
@@ -245,7 +317,7 @@ export const FLEET = {
       eye: [-0.65, 3.55, -26.0], deck: { width: 3.6, floor: 2.45, ceiling: 4.75, front: -27.2, back: -23.4 },
       seats: 2, panel: 'glass', overhead: true, door: true, crewRest: true, glare: 0.3,
       cabin: { from: -23.2, to: -6.5, width: 4.0, floor: 2.3, ceiling: 4.6, seatsLeft: 2, seatsRight: 2, pitch: 1.0 },
-      walk: [{ min: [-1.2, 4.0, -26.4], max: [1.2, 4.2, -23.8] }, { min: [-0.45, 4.0, -24.0], max: [0.45, 4.2, -22.6] }],
+      walk: [{ min: [-1.2, 4.0, -26.4], max: [1.2, 4.2, -23.8] }, { min: [-0.45, 4.0, -24.0], max: [0.45, 4.2, -22.6] }, { min: [-0.2, 3.8, -22.9], max: [0.2, 3.94, -7.4] }],
     },
     flight: {
       massEmpty: 300000, fuelMass: 60000, wingArea: 511,
@@ -265,7 +337,8 @@ export const FLEET = {
   },
 };
 
-export const FLEET_ORDER = ['kestrel', 'kepodang', 'alap', 'rajawali'];
+// Hangar order: the civil travel fleet from lightest to heaviest, then the fighter on its own.
+export const FLEET_ORDER = ['capung', 'kestrel', 'kepodang', 'alap', 'rajawali', 'walet'];
 
 // Each airfield's sortie: a departure goal, five gates, then recovery to the same field.
 // Gate alt is metres above sea level; world.js lifts any gate too close to the ground.
@@ -391,6 +464,18 @@ export const CAMERA = {
   walkSpeed: 1.6,
   crouchDrop: 0.55,
   mouseSensitivity: 0.0025,
+  // Seated free-look: how far the head turns, and how far the torso leans out when it does.
+  lookYawMax: 2.6,
+  lookPitchMin: -1.05,
+  lookPitchMax: 1.1,
+  leanSide: 0.11, // metres sideways at a full shoulder check
+  leanForward: 0.06,
+  inspectFov: 46, // panel inspect zooms the eye onto the instruments
+  inspectPitch: -0.42,
+  chaseOrbitPitchMin: -0.5,
+  chaseOrbitPitchMax: 1.2,
+  // Leaving the seat: never below this height in the air, and only stopped on the ground.
+  walkMinAglFt: 400,
 };
 
 export const HUD = {
@@ -418,12 +503,35 @@ export const SCORE = {
   stopBonus: 400,
 };
 
-// The ways to fly, picked in the hangar.
+// The ways to fly, picked in the hangar. `fleet` says which airframes may fly a mode: the fighter
+// is the only one on the training range and never flies travel; the hop belongs to the ultralight.
+// core/roles.js routes any aircraft/mode pair (hangar, URL, shot) through this table.
 export const MODES = [
-  { id: 'sortie', name: 'Gate sortie', blurb: 'depart, fly five gates, recover to the field' },
-  { id: 'combat', name: 'Combat sortie', blurb: 'depart, splash 3 drones and 2 range targets, recover' },
-  { id: 'travel', name: 'Travel', blurb: 'free flight, no clock: find the named places of the archipelago' },
+  { id: 'hop', name: 'Capung hop', blurb: 'one-minute challenge: take off short, thread 4 low rings, land on the spot', fleet: ['capung'] },
+  { id: 'sortie', name: 'Gate sortie', blurb: 'depart, fly five gates, recover to the field', fleet: 'any' },
+  { id: 'travel', name: 'Travel', blurb: 'free flight, no clock: find the named places of the archipelago', fleet: 'civil' },
+  { id: 'combat', name: 'Fighter range', blurb: 'SV-7 Walet: splash 3 target drones and 2 range props, recover', fleet: 'fighter' },
 ];
+
+// The Capung hop: a compact first challenge that teaches throttle, rotation and a spot landing in
+// about a minute. Distances are metres along the main runway from the start position and across
+// (right +); ring centre heights are above the ground under them, and never less than the radius
+// plus 3 m. Out along the runway through four low slalom rings, a teardrop turn, and back to touch
+// down in the painted box and stop.
+export const HOP = {
+  liftoffLine: 160, // be airborne before this line for the short-field bonus
+  rings: [
+    { along: 330, across: 0, agl: 15 },
+    { along: 580, across: -22, agl: 19 },
+    { along: 830, across: 22, agl: 23 },
+    { along: 1060, across: -18, agl: 21 },
+  ],
+  radius: 11, // ring radius in metres, widened for larger spans
+  spot: { along: 330, length: 70, width: 22 }, // the landing box, flown into from the far end
+  score: { base: 3000, perSecond: 18, missed: 450, liftoff: 300, spotMax: 1200, spotFalloff: 160, softMax: 500 },
+  par: 75,
+  storageKey: 'skyward-vector.hop-best.v1',
+};
 
 // Mission templates per mode; labels with {vr}, {climb} and the like are filled from the selected
 // aircraft, the field's sortie and the combat roster.
