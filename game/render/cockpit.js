@@ -7,7 +7,7 @@
 // own ambient (emissive) so the deck is never a black box against a bright sky. Walk mode moves
 // the eye with WASD and the mouse and clamps it to per-type boxes inside the interior.
 import * as THREE from 'three';
-import { CAMERA, UNITS } from './config.js';
+import { CAMERA, UNITS } from '../core/config.js';
 
 const DISPLAY = 256;
 
@@ -331,7 +331,7 @@ export function createCockpit(spec, model) {
   const ambientMats = Object.values(mats).filter((m) => m.userData.ambient !== undefined);
 
   const W = D.width;
-  const glareY = E.y - 0.14;
+  const glareY = E.y - (c.glare ?? 0.14); // how far the glareshield sits below the eye sets the view over the nose
   const panelZ = E.z - 0.8;
   const headerY = E.y + 0.44;
   const sillY = E.y - 0.2;
@@ -391,7 +391,9 @@ export function createCockpit(spec, model) {
   // Main panel, glareshield, windscreen frame, sun visors.
   const panelH = glareY - (D.floor + 0.5);
   add(box(W * 0.96, panelH, 0.08, mats.panel), 0, D.floor + 0.5 + panelH / 2, panelZ, -0.18);
-  add(box(W * 0.96, 0.08, 0.42, mats.glare), 0, glareY + 0.04, panelZ + 0.12);
+  // The glareshield overhangs the panel only as far as it must, so it shades the displays without hiding them.
+  const glareDepth = c.glare ? 0.24 : 0.42;
+  add(box(W * 0.96, 0.08, glareDepth, mats.glare), 0, glareY + 0.04, panelZ - 0.09 + glareDepth / 2);
   add(box(W * 0.96, D.floor + 0.5 - D.floor, 0.5, mats.panel), 0, D.floor + 0.25, panelZ - 0.1);
   const slant = Math.atan2(0.35, headerY - glareY);
   // Windscreen posts. These sit on the deck's own frame, never on the pilot's eye line: a post at

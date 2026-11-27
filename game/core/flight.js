@@ -4,10 +4,12 @@
 // airspeed; jets with N1 spool lag and thrust lapse), fuel burn by throttle, ground roll with
 // friction and brakes, a g-limit and overspeed that wear the hull, light turbulence, and a
 // touchdown judge that decides between a landing, a hard landing, a belly landing and a crash.
-// No wind is modelled, so airspeed and ground speed are one number and the HUD shows one speed.
-import * as THREE from 'three';
+// Combat damage reaches it through `systems`: a damaged engine cuts thrust, damaged controls bias
+// the roll. No wind is modelled, so airspeed and ground speed are one number.
+// Pure core: state lives on the instance, the world it flies over is passed in, maths is core/vec.js.
 import { WORLD } from './config.js';
 import { clamp, smoothstep } from './noise.js';
+import { Euler, Quat, RAD, Vec3 } from './vec.js';
 
 const STEP = 1 / 120;
 const NEG_STALL = -12 * (Math.PI / 180);
@@ -34,17 +36,26 @@ export function liftCoefficient(f, alpha) {
 export class FlightModel {
   constructor(world, spec) {
     this.world = world;
-    this.pos = new THREE.Vector3();
-    this.vel = new THREE.Vector3();
-    this.quat = new THREE.Quaternion();
-    this.omega = new THREE.Vector3(); // body rates: x nose-up, y nose-left, z right-wing-up
+    this.pos = new Vec3();
+    this.vel = new Vec3();
+    this.quat = new Quat();
+    this.omega = new Vec3(); // body rates: x nose-up, y nose-left, z right-wing-up
+    this.forward = new Vec3(0, 0, -1);
+    this.systems = { engine: 1, rollBias: 0 };
     this.events = [];
     this.time = 0;
-    this._euler = new THREE.Euler(0, 0, 0, 'YXZ');
-    this._f = new THREE.Vector3();
-    this._t = new THREE.Vector3();
-    this._dq = new THREE.Quaternion();
-    this._qi = new THREE.Quaternion();
+    this._euler = new Euler();
+    this._f = new Vec3();
+    this._t = new Vec3();
+    this._vb = new Vec3();
+    this._right = new Vec3();
+    this._up = new Vec3();
+    this._fwd = new Vec3();
+    this._vhat = new Vec3();
+    this._lift = new Vec3();
+    this._axis = new Vec3();
+    this._dq = new Quat();
+    this._qi = new Quat();
     this.setType(spec);
   }
 
@@ -63,12 +74,14 @@ export class FlightModel {
     this.pos.set(p.x, rw.elevation + f.gearHeight, p.z);
     this.vel.set(0, 0, 0);
     this.omega.set(0, 0, 0);
-    this.quat.setFromEuler(new THREE.Euler(0, -rw.heading, 0, 'YXZ'));
+    this.quat.setFromEuler(this._euler.set(0, -rw.heading, 0));
     this.throttle = 0;
     this.rpm = this.engine.kind === 'jet' ? 0 : this.engine.idle;
     this.n1 = this.engine.kind === 'jet' ? this.engine.idle : 0;
     this.fuel = 1;
     this.hull = 100;
+    this.systems.engine = 1;
+    this.systems.rollBias = 0;
     this.gear = 0; // 0 down, 1 up
     this.gearTarget = 0;
     this.brake = true;
@@ -162,7 +175,7 @@ export class FlightModel {
     // Airflow in the body frame.
     const V = this.vel.length();
     this._qi.copy(this.quat).invert();
-    const vb = this._t.copy(this.vel).applyQuaternion(this._qi);
+    const vb = this._vb.copy(this.vel).applyQuaternion(this._qi);
     const u = Math.max(-vb.z, 0.1);
     this.alpha = V > 3 ? Math.atan2(-vb.y, u) : 0;
     this.beta = V > 3 ? Math.atan2(vb.x, u) : 0;
@@ -172,26 +185,26 @@ export class FlightModel {
     const CD = f.CD0 + f.inducedK * CL * CL + f.CDgear * (1 - this.gear) + f.CDstall * this.stall + 1.1 * Math.sin(this.alpha) ** 2;
     const L = q * f.wingArea * CL;
     const D = q * f.wingArea * CD;
-    const T = this.engineStep(h, V);
+    const T = this.engineStep(h, V) * this.systems.engine;
     const side = -q * f.wingArea * f.sideForce * this.beta * 0.12;
     this.lift = L;
     this.thrust = T;
 
-    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(this.quat);
-    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(this.quat);
-    const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(this.quat);
+    const right = this._right.set(1, 0, 0).applyQuaternion(this.quat);
+    const up = this._up.set(0, 1, 0).applyQuaternion(this.quat);
+    const fwd = this._fwd.set(0, 0, -1).applyQuaternion(this.quat);
     const F = this._f.set(0, 0, 0);
     if (V > 0.5) {
-      const vhat = this.vel.clone().divideScalar(V);
-      const liftDir = new THREE.Vector3().crossVectors(right, vhat).normalize();
-      F.addScaledVector(liftDir, L).addScaledVector(vhat, -D);
+      const vhat = this._vhat.copy(this.vel).scale(1 / V);
+      const liftDir = this._lift.crossOf(right, vhat).normalize();
+      F.addScaled(liftDir, L).addScaled(vhat, -D);
     }
-    F.addScaledVector(fwd, T).addScaledVector(right, side);
+    F.addScaled(fwd, T).addScaled(right, side);
     // Light turbulence in the low air: a few incommensurate sines, felt as vertical bumps.
     if (!this.onGround && V > 30) {
       const tt = this.time;
       const bump = Math.sin(tt * 1.7) * 0.5 + Math.sin(tt * 3.1 + 1.3) * 0.3 + Math.sin(tt * 5.3 + 4.1) * 0.2;
-      F.addScaledVector(up, bump * 0.05 * W * smoothstep(1800, 200, this.pos.y));
+      F.addScaled(up, bump * 0.05 * W * smoothstep(1800, 200, this.pos.y));
     }
     // Load factor from everything but gravity and the ground, along the pilot's spine.
     const nz = F.dot(up) / W;
@@ -199,10 +212,11 @@ export class FlightModel {
 
     // Rotational response: rates chase what the stick asks for, while the airframe weathervanes
     // into the airflow in pitch and yaw. Authority grows with airspeed; controlTau is inertia.
+    // Damaged controls add a steady roll the pilot has to hold off.
     const auth = clamp(V / f.authoritySpeed, f.authorityMin, f.authorityMax);
     let tPitch = c.pitch * f.pitchRate * auth - f.alphaStability * auth * (this.alpha - f.alphaTrim);
     let tYaw = -c.yaw * f.yawRate * auth - f.betaStability * auth * this.beta;
-    let tRoll = -c.roll * f.rollRate * auth;
+    let tRoll = -(c.roll + this.systems.rollBias) * f.rollRate * auth;
     if (this.onGround) {
       // The nose wheel stays down until the elevator has enough air to lift it.
       const noseLift = smoothstep(0.82 * f.rotateSpeed, f.rotateSpeed, V);
@@ -218,12 +232,12 @@ export class FlightModel {
     this.omega.z += (tRoll - this.omega.z) * k;
     const rate = this.omega.length();
     if (rate > 1e-6) {
-      this._dq.setFromAxisAngle(this._t.copy(this.omega).divideScalar(rate), rate * h);
+      this._dq.setFromAxisAngle(this._axis.copy(this.omega).scale(1 / rate), rate * h);
       this.quat.multiply(this._dq).normalize();
     }
 
-    this.vel.addScaledVector(F, h / m);
-    this.pos.addScaledVector(this.vel, h);
+    this.vel.addScaled(F, h / m);
+    this.pos.addScaled(this.vel, h);
 
     // Structural limits.
     if (nz > f.gLimit) this.damage(f.gDamage * (nz - f.gLimit) * h, 'overstress');
@@ -249,7 +263,7 @@ export class FlightModel {
     const terrain = world.heightAt(this.pos.x, this.pos.z);
     const ground = Math.max(terrain, WORLD.seaLevel);
     const contact = ground + f.gearHeight;
-    this._euler.setFromQuaternion(this.quat, 'YXZ');
+    this._euler.setFromQuaternion(this.quat);
     const pitch = this._euler.x;
     const bank = -this._euler.z;
 
@@ -283,10 +297,10 @@ export class FlightModel {
     if (this.vel.y < 0) this.vel.y = 0;
 
     // Wheels: kill the sideways slide, roll forward with friction, brake if asked.
-    const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(this.quat);
+    const fwd = this._fwd.set(0, 0, -1).applyQuaternion(this.quat);
     fwd.y = 0;
     fwd.normalize();
-    const lat = new THREE.Vector3(-fwd.z, 0, fwd.x);
+    const lat = this._right.set(-fwd.z, 0, fwd.x);
     const vF = this.vel.dot(fwd);
     const vL = this.vel.dot(lat);
     const normal = Math.max(W - L, 0);
@@ -305,8 +319,7 @@ export class FlightModel {
       if (!this.tailStruck) this.events.push({ type: 'tailStrike' });
       this.tailStruck = true;
     } else this.tailStruck = false;
-    this._euler.set(p, this._euler.y, 0, 'YXZ');
-    this.quat.setFromEuler(this._euler);
+    this.quat.setFromEuler(this._euler.set(p, this._euler.y, 0));
     if (pitch <= 0 && this.omega.x < 0) this.omega.x = 0;
     this.omega.z = 0;
 
@@ -376,10 +389,11 @@ export class FlightModel {
   }
 
   damage(amount, cause) {
-    if (amount <= 0) return;
+    if (amount <= 0 || this.crashed) return;
     const before = this.hull;
     this.hull = Math.max(0, this.hull - amount);
     if (Math.floor(before / 10) !== Math.floor(this.hull / 10) || amount >= 5) this.events.push({ type: 'damage', cause, hull: this.hull });
+    if (this.hull <= 0 && cause === 'combat') this.crash('SHOT DOWN');
   }
 
   crash(cause, touch = null) {
@@ -405,18 +419,17 @@ export class FlightModel {
 
   // Everything the HUD, camera, audio and missions read, computed once per frame.
   updateDerived() {
-    this._euler.setFromQuaternion(this.quat, 'YXZ');
+    this._euler.setFromQuaternion(this.quat);
     this.pitch = this._euler.x;
     this.bank = -this._euler.z;
-    const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(this.quat);
-    this.forward = fwd;
-    this.heading = (THREE.MathUtils.radToDeg(Math.atan2(fwd.x, -fwd.z)) + 360) % 360;
+    const fwd = this.forward.set(0, 0, -1).applyQuaternion(this.quat);
+    this.heading = (Math.atan2(fwd.x, -fwd.z) * RAD + 360) % 360;
     this.airspeed = this.vel.length();
     this.verticalSpeed = this.vel.y;
     this.altitude = this.pos.y;
     // AGL is wheels above whatever is directly under the aircraft, never altitude.
     this.agl = Math.max(0, this.pos.y - this.f.gearHeight - this.world.groundHeight(this.pos.x, this.pos.z));
-    this.track = this.airspeed > 1 ? (THREE.MathUtils.radToDeg(Math.atan2(this.vel.x, -this.vel.z)) + 360) % 360 : this.heading;
+    this.track = this.airspeed > 1 ? (Math.atan2(this.vel.x, -this.vel.z) * RAD + 360) % 360 : this.heading;
     this.stallWarning = !this.onGround && this.airspeed > 10 && this.alpha > this.f.alphaStall - 3 * (Math.PI / 180);
     this.stopped = this.onGround && this.airspeed < this.f.stoppedSpeed;
   }

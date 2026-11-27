@@ -2,7 +2,7 @@
 // the sky casts: the sun (whose shadow box follows the aircraft) and the hemisphere fill.
 // setTimeOfDay() swaps between the day and dusk presets; sky horizon and fog share one colour.
 import * as THREE from 'three';
-import { CAMERA, LIGHTING, TIME_OF_DAY, WORLD } from './config.js';
+import { CAMERA, LIGHTING, TIME_OF_DAY, WORLD } from '../core/config.js';
 
 export function sunDirection(azimuth, elevation) {
   return new THREE.Vector3(
@@ -178,6 +178,8 @@ export function createSky(scene, renderer) {
     domeUniforms.glow.value.setHex(p.glow);
     domeUniforms.sunColor.value.setHex(p.sun);
     scene.fog.color.setHex(p.fog);
+    scene.fog.near = p.fogNear ?? WORLD.fog.near;
+    scene.fog.far = p.fogFar ?? WORLD.fog.far;
     scene.background.setHex(p.horizon);
     cloudUniforms.lit.value.setHex(p.cloudLit);
     cloudUniforms.shade.value.setHex(p.cloudShade);

@@ -2,9 +2,9 @@
 // aiming points, centreline dashes, edge lines), edge, threshold, end and approach lights, and a
 // live PAPI that recolours from the observer's glide angle. Marking counts scale with the width.
 import * as THREE from 'three';
-import { PALETTE, RUNWAY, SEED, WORLD } from './config.js';
+import { PALETTE, RUNWAY, SEED, WORLD } from '../core/config.js';
+import { createRandom } from '../core/noise.js';
 import { createGlowPoints } from './glow.js';
-import { createRandom } from './noise.js';
 
 const TEX_W = 256;
 const TEX_H = 4096;
@@ -40,31 +40,36 @@ function paintRunwayTexture(frame, anisotropy, seed) {
   ctx.fillRect(0.6, 0, 0.9, L);
   ctx.fillRect(W - 1.5, 0, 0.9, L);
 
-  // Threshold bars either side of the centreline at both ends.
+  // Threshold bars either side of the centreline at both ends, drawn long so they survive the
+  // foreshortening of a low approach.
   const bars = Math.max(4, Math.round(W / 7.5));
   const pitch = (W / 2 - 4) / bars;
-  for (const y of [6, L - 36]) {
+  const barLength = 48;
+  for (const y of [6, L - 6 - barLength]) {
     for (let i = 0; i < bars; i++) {
-      ctx.fillRect(2 + i * pitch, y, pitch * 0.62, 30);
-      ctx.fillRect(W - 2 - i * pitch - pitch * 0.62, y, pitch * 0.62, 30);
+      ctx.fillRect(2 + i * pitch, y, pitch * 0.62, barLength);
+      ctx.fillRect(W - 2 - i * pitch - pitch * 0.62, y, pitch * 0.62, barLength);
     }
   }
 
   // Designators: numbers[0] reads from the threshold-1 approach (bottom), numbers[1] from the far end.
+  // Stretched along the runway, as painted designators are, so they read from short final.
   const glyph = Math.max(18, W * 0.42);
   ctx.font = `bold ${glyph}px Helvetica, Arial, sans-serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'alphabetic';
   const squash = Math.min(0.62, (W * 0.5) / (glyph * 1.05));
+  const stretch = 2.1;
+  const numberAt = barLength + 22;
   ctx.save();
-  ctx.translate(W / 2, L - 46);
-  ctx.scale(squash, 1.15);
+  ctx.translate(W / 2, L - numberAt);
+  ctx.scale(squash, stretch);
   ctx.fillText(frame.numbers[0], 0, 0);
   ctx.restore();
   ctx.save();
-  ctx.translate(W / 2, 46);
+  ctx.translate(W / 2, numberAt);
   ctx.rotate(Math.PI);
-  ctx.scale(squash, 1.15);
+  ctx.scale(squash, stretch);
   ctx.fillText(frame.numbers[1], 0, 0);
   ctx.restore();
 
@@ -86,7 +91,8 @@ function paintRunwayTexture(frame, anisotropy, seed) {
     ctx.fillRect(W * 0.69, aim, W * 0.13, 45);
   }
 
-  for (let y = 80; y < L - 110; y += 50) ctx.fillRect(W / 2 - 0.45, y, 0.9, 30);
+  // Centreline dashes, wide enough to stay a line from the approach.
+  for (let y = 130; y < L - 130; y += 50) ctx.fillRect(W / 2 - 0.8, y, 1.6, 30);
 
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
@@ -124,22 +130,30 @@ function buildLights(frame, heightAt, approachLights) {
       }
     }
   }
-  return createGlowPoints(positions, colors, { size: 1.8, minPixels: 2.6, maxPixels: 22, fadeFar: 12000 });
+  return createGlowPoints(positions, colors, { size: 2.2, minPixels: 3.2, maxPixels: 24, fadeFar: 14000 });
 }
 
-// Four PAPI boxes left of the threshold-1 touchdown zone. Inner boxes need the steepest angle to show white.
+// Four PAPI units left of the threshold-1 touchdown zone, each a dark housing with a bright lamp.
+// Inner units need the steepest angle to show white.
 function buildPapi(frame) {
   const positions = [];
   const colors = [];
   const sites = [];
+  const housings = new THREE.Group();
+  const housingMat = new THREE.MeshLambertMaterial({ color: 0x2a2d30 });
+  const housingGeo = new THREE.BoxGeometry(4, 1.6, 2.6);
   for (let i = 0; i < 4; i++) {
     const p = frame.toWorld(-frame.halfLength + RUNWAY.papiDistance, -(frame.halfWidth + 14 + i * 9));
-    positions.push(p.x, frame.elevation + 1.0, p.z);
+    positions.push(p.x, frame.elevation + 1.8, p.z);
     colors.push(1, 1, 1);
-    sites.push({ x: p.x, y: frame.elevation + 1.0, z: p.z, angle: RUNWAY.glideSlope + ((1.5 - i) / 3) * (Math.PI / 180) });
+    sites.push({ x: p.x, y: frame.elevation + 1.8, z: p.z, angle: RUNWAY.glideSlope + ((1.5 - i) / 3) * (Math.PI / 180) });
+    const box = new THREE.Mesh(housingGeo, housingMat);
+    box.position.set(p.x, frame.elevation + 0.8, p.z);
+    box.rotation.y = -frame.heading;
+    housings.add(box);
   }
-  const points = createGlowPoints(positions, colors, { size: 2.4, minPixels: 3, maxPixels: 26, fadeFar: 12000 });
-  return { points, sites };
+  const points = createGlowPoints(positions, colors, { size: 4.2, minPixels: 8, maxPixels: 34, fadeFar: 14000 });
+  return { points, sites, housings };
 }
 
 export function createRunway(scene, frame, heightAt, { anisotropy = 4, approachLights = true, layer = 0 } = {}) {
@@ -165,7 +179,8 @@ export function createRunway(scene, frame, heightAt, { anisotropy = 4, approachL
 
   const papi = buildPapi(frame);
   papi.points.name = 'papi';
-  scene.add(papi.points);
+  papi.housings.name = 'papi-housings';
+  scene.add(papi.points, papi.housings);
 
   const white = new THREE.Color(1, 1, 1);
   const red = new THREE.Color(PALETTE.endLight);

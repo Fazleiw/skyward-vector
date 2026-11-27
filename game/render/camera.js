@@ -4,11 +4,12 @@
 // the seat. Walk: the standing pilot's eye from the cockpit's clamped walker. Orbit: a slow turn
 // around the parked aircraft for the hangar. Crash: a slow orbit around the wreck.
 import * as THREE from 'three';
-import { CAMERA } from './config.js';
-import { smoothstep } from './noise.js';
+import { CAMERA } from '../core/config.js';
+import { smoothstep } from '../core/noise.js';
 
 export function createCameraRig(camera) {
   const followQ = new THREE.Quaternion();
+  const bodyQ = new THREE.Quaternion(); // the core attitude, copied into three's type
   const offset = new THREE.Vector3();
   const euler = new THREE.Euler(0, 0, 0, 'YXZ');
   const tmpQ = new THREE.Quaternion();
@@ -22,8 +23,13 @@ export function createCameraRig(camera) {
     cockpitLook: { yaw: 0, pitch: -0.08 },
   };
 
+  function attitude(flight) {
+    const q = flight.quat;
+    return bodyQ.set(q.x, q.y, q.z, q.w);
+  }
+
   function followFrame(flight, out) {
-    euler.setFromQuaternion(flight.quat, 'YXZ');
+    euler.setFromQuaternion(attitude(flight), 'YXZ');
     euler.set(euler.x * 0.6, euler.y, euler.z * 0.25, 'YXZ');
     return out.setFromEuler(euler);
   }
@@ -44,8 +50,8 @@ export function createCameraRig(camera) {
       camera.position.copy(model.group.localToWorld(eye));
       const ang = rig.view === 'walk' ? cockpit.walk : rig.cockpitLook;
       tmpQ.setFromEuler(euler.set(ang.pitch, ang.yaw, 0, 'YXZ'));
-      camera.quaternion.copy(flight.quat).multiply(tmpQ);
-      camera.up.set(0, 1, 0).applyQuaternion(flight.quat);
+      camera.quaternion.copy(attitude(flight)).multiply(tmpQ);
+      camera.up.set(0, 1, 0).applyQuaternion(bodyQ);
       camera.fov = rig.view === 'walk' ? CAMERA.walkFov : CAMERA.cockpitFov;
       camera.updateProjectionMatrix();
       return;

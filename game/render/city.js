@@ -4,10 +4,10 @@
 // shipyard or resort strip) and original landmarks: a twin-tower pair, an obelisk with a flame,
 // a stadium bowl and cable-stayed bridges. One InstancedMesh per material keeps draw calls low.
 import * as THREE from 'three';
-import { SEED } from './config.js';
-import { CITY_SITES, coastZ, distanceToPolyline, inRunwayProtection } from './geography.js';
+import { SEED } from '../core/config.js';
+import { createRandom } from '../core/noise.js';
+import { CITY_SITES, coastZ, distanceToPolyline, inRunwayProtection, landmarkSite } from '../core/world.js';
 import { createGlowPoints } from './glow.js';
-import { createRandom } from './noise.js';
 
 const BLOCK = 120; // metres between minor roads
 const MAJOR = 4; // every 4th road is an avenue
@@ -304,42 +304,70 @@ function buildLandmarks(city, group, heightAt, exclusions, bridgeParts, glass, n
   night.push(gold);
   for (const name of city.landmarks) {
     if (name === 'twinTowers') {
-      const bx = city.x + 260;
-      const bz = city.z - 160;
-      exclusions.push([bx, bz, 140]);
+      // Two stepped towers on a 45-degree plan joined by a skybridge, each with a spire.
+      const spec = city.twinTowers;
+      const site = landmarkSite(city, 'twinTowers');
+      const bx = site.x;
+      const bz = site.z;
+      exclusions.push([bx, bz, 170]);
       const towerMat = glass.clone();
       towerMat.onBeforeCompile = glass.onBeforeCompile;
       night.push(towerMat);
       const items = [];
+      const tiers = [[56, 0.42], [49, 0.24], [41, 0.17], [31, 0.1], [18, 0.07]];
       for (const side of [-1, 1]) {
-        const x = bx + side * 46;
-        const tiers = [[44, 120], [38, 70], [32, 50], [24, 30], [14, 18]];
+        const x = bx + side * 58;
         let y = city.elevation;
-        for (const [w, h] of tiers) {
-          items.push({ x, y, z: bz, sx: w, sy: h, sz: w, rot: Math.PI / 4 });
+        for (const [w, frac] of tiers) {
+          const h = frac * spec.height;
+          items.push({ x, y, z: bz, sx: w, sy: h, sz: w, rot: Math.PI / 4, color: 0xd6e4f2 });
           y += h;
         }
-        const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 2.2, 50, 8), stone);
-        spire.position.set(x, y + 25, bz);
+        const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 3.2, spec.spire, 8), stone);
+        spire.position.set(x, y + spec.spire / 2, bz);
         group.add(spire);
-        glowLights.push([x, y + 51, bz]);
+        glowLights.push([x, y + spec.spire + 1, bz]);
       }
-      items.push({ x: bx, y: city.elevation + 150, z: bz, sx: 60, sy: 6, sz: 9, rot: 0 });
+      items.push({ x: bx, y: city.elevation + spec.height * 0.5, z: bz, sx: 76, sy: 8, sz: 11, rot: 0, color: 0xeeeeee });
       group.add(instanced(UNIT_BOX, towerMat, items));
     } else if (name === 'obelisk') {
-      const ox = city.x - 900;
-      const oz = city.z + 650;
-      exclusions.push([ox, oz, 210]);
-      const plaza = new THREE.Mesh(new THREE.BoxGeometry(70, 9, 70), stone);
-      plaza.position.set(ox, city.elevation + 4.5, oz);
-      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(4.5, 8.5, 115, 4).rotateY(Math.PI / 4), stone);
-      shaft.position.set(ox, city.elevation + 9 + 57.5, oz);
-      const cup = new THREE.Mesh(new THREE.CylinderGeometry(9, 4.5, 6, 12), stone);
-      cup.position.set(ox, city.elevation + 9 + 115 + 3, oz);
-      const flame = new THREE.Mesh(new THREE.ConeGeometry(4.2, 16, 10), new THREE.MeshBasicMaterial({ color: 0xffc84a, toneMapped: false }));
-      flame.position.set(ox, city.elevation + 9 + 121 + 8, oz);
-      group.add(plaza, shaft, cup, flame);
-      glowLights.push([ox, city.elevation + 140, oz]);
+      // The national monument: a white tapered obelisk on a cup-shaped pedestal in a green square,
+      // with a gilded flame at the top that burns at any time of day.
+      const spec = city.obelisk;
+      const site = landmarkSite(city, 'obelisk');
+      const ox = site.x;
+      const oz = site.z;
+      exclusions.push([ox, oz, 380]);
+      const lawn = new THREE.Mesh(new THREE.PlaneGeometry(640, 640).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({
+        color: 0x4f8f3c, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+      }));
+      lawn.position.set(ox, city.elevation + 0.3, oz);
+      lawn.receiveShadow = true;
+      const paths = new THREE.Mesh(new THREE.RingGeometry(150, 168, 4, 1).rotateX(-Math.PI / 2).rotateY(Math.PI / 4), new THREE.MeshLambertMaterial({
+        color: 0xd8d0bc, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3,
+      }));
+      paths.position.set(ox, city.elevation + 0.4, oz);
+      const white = new THREE.MeshLambertMaterial({ color: 0xf4f1e8, emissive: 0xf4f1e8, emissiveIntensity: 0.12 });
+      const plaza = new THREE.Mesh(new THREE.BoxGeometry(90, 4, 90), stone);
+      plaza.position.set(ox, city.elevation + 2, oz);
+      const cupH = spec.plinth * 2;
+      const W = spec.width;
+      const cup = new THREE.Mesh(new THREE.CylinderGeometry(W * 3, W * 1.6, cupH, 4).rotateY(Math.PI / 4), white);
+      cup.position.set(ox, city.elevation + 4 + cupH / 2, oz);
+      const shaftBase = city.elevation + 4 + cupH;
+      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(W * 0.6, W, spec.shaft, 4).rotateY(Math.PI / 4), white);
+      shaft.position.set(ox, shaftBase + spec.shaft / 2, oz);
+      const crown = new THREE.Mesh(new THREE.BoxGeometry(W * 1.5, 8, W * 1.5), white);
+      crown.position.set(ox, shaftBase + spec.shaft + 4, oz);
+      const gilt = new THREE.MeshBasicMaterial({ color: 0xffc23a, toneMapped: false });
+      const flame = new THREE.Mesh(new THREE.ConeGeometry(W * 0.75, spec.flame, 10), gilt);
+      flame.position.set(ox, shaftBase + spec.shaft + 8 + spec.flame / 2, oz);
+      const tongue = new THREE.Mesh(new THREE.SphereGeometry(W * 0.8, 12, 8), gilt);
+      tongue.scale.set(1, 0.7, 1);
+      tongue.position.set(ox, shaftBase + spec.shaft + 10, oz);
+      for (const m of [cup, shaft, crown]) m.castShadow = true;
+      group.add(lawn, paths, plaza, cup, shaft, crown, flame, tongue);
+      glowLights.push([ox, shaftBase + spec.shaft + 8 + spec.flame, oz]);
     } else if (name === 'stadium') {
       const sx = city.x - 1500;
       const sz = city.z + 1450;
@@ -457,6 +485,9 @@ export function createCity(scene, cityCfg, heightAt) {
     return false;
   };
 
+  // Glass in several tints and stone in several creams, so the skyline does not read as one box repeated.
+  const towerTints = [0xffffff, 0xd2e8ff, 0xc4ece2, 0xf6dcc0, 0xdcdcee, 0xb8d4ea];
+  const midTints = [0xffffff, 0xf4e8d2, 0xe2eaf0, 0xf6dccb, 0xe9e2c8];
   const roofColours = [0xb5532f, 0xa34a2a, 0xc2643a, 0x8f3f26, 0x9a5a3a];
   const lowColours = [0xe8dfcc, 0xd9cdb5, 0xefe9da, 0xcfc4ad, 0xe2d2b8];
   const steps = Math.ceil(R / BLOCK);
@@ -476,7 +507,8 @@ export function createCity(scene, cityCfg, heightAt) {
           const z = cz + (rand() - 0.5) * (lot - w) * 0.6;
           if (blocked(x, z)) continue;
           const h = city.towerHeight * (0.3 + 0.7 * tf) * (0.55 + 0.45 * rand());
-          items.towers.push({ x, y: city.elevation, z, sx: w, sy: h, sz: w * (0.8 + rand() * 0.4) });
+          const tint = towerTints[Math.floor(rand() * towerTints.length)];
+          items.towers.push({ x, y: city.elevation, z, sx: w, sy: h, sz: w * (0.8 + rand() * 0.4), color: tint });
           if (rand() < 0.5) items.crowns.push({ x, y: city.elevation + h, z, sx: w * 0.6, sy: 4 + rand() * 10, sz: w * 0.6, color: 0x7d8a94 });
           if (h > 120) glowLights.push([x, city.elevation + h + 2, z]);
         }
@@ -489,7 +521,7 @@ export function createCity(scene, cityCfg, heightAt) {
           if (blocked(x, z)) continue;
           const h = city.midHeight * (0.35 + 0.65 * rand()) * (1.15 - dn * 0.6);
           const list = city.resort && rand() < 0.5 ? items.resort : items.mid;
-          list.push({ x, y: city.elevation, z, sx: w, sy: Math.max(h, 8), sz: w * (0.8 + rand() * 0.4), color: 0xffffff });
+          list.push({ x, y: city.elevation, z, sx: w, sy: Math.max(h, 8), sz: w * (0.8 + rand() * 0.4), color: midTints[Math.floor(rand() * midTints.length)] });
         }
       } else {
         for (let k = 0; k < 9; k++) {

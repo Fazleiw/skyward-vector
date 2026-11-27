@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Skyward Vector</title>
+<link rel="icon" href="data:,">
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: #0d1620; }
   canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
@@ -25,6 +26,14 @@
   .hg-title { position: absolute; left: 28px; top: 22px; }
   .hg-title b { display: block; font-size: 30px; letter-spacing: 0.18em; color: #ffd27a; text-shadow: 0 2px 8px rgba(0,0,0,0.6); }
   .hg-title span { color: #a8ffd2; letter-spacing: 0.08em; text-shadow: 0 1px 4px rgba(0,0,0,0.8); }
+  .hg-modes { position: absolute; left: 28px; top: 96px; display: flex; flex-direction: column; gap: 6px; width: 330px; }
+  .hg-mode {
+    background: rgba(6, 16, 22, 0.72); border: 1px solid rgba(168, 255, 210, 0.25); border-radius: 5px; padding: 7px 10px;
+    display: flex; flex-direction: column; gap: 2px;
+  }
+  .hg-mode b { color: #fff; }
+  .hg-mode span { color: #b9c9c1; font-size: 12px; }
+  .hg-mode.on { border-color: #ffc23a; background: rgba(30, 24, 8, 0.78); }
   .hg-cards { position: absolute; left: 28px; right: 28px; bottom: 74px; display: flex; gap: 12px; }
   .hg-card {
     flex: 1; background: rgba(6, 16, 22, 0.72); border: 1px solid rgba(168, 255, 210, 0.25); border-radius: 6px;
@@ -49,7 +58,7 @@
 <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
 </head>
 <body>
-<canvas id="view" aria-label="Skyward Vector: fly a light prop, a turboprop, a twin jet or a four-engine widebody over a volcanic archipelago and three coastal cities"></canvas>
+<canvas id="view" aria-label="Skyward Vector: fly gate sorties, combat sorties or free travel in a light prop, a turboprop, a twin jet or a four-engine widebody over a volcanic archipelago and three coastal cities"></canvas>
 <canvas id="hud" aria-hidden="true"></canvas>
 <div id="hangar"></div>
 <div id="boot">SKYWARD VECTOR · booting…</div>
@@ -67,6 +76,6 @@
     line.textContent = 'BOOT ERROR · ' + (e.reason && e.reason.message ? e.reason.message : e.reason);
   });
 </script>
-<script type="module" src="./src/main.js"></script>
+<script type="module" src="./main.js"></script>
 </body>
 </html>

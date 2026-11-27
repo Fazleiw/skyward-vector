@@ -1,23 +1,21 @@
-// The sortie: DEPARTURE, GATE RUN, RECOVERY. Every step ticks from live flight state, never a
-// timer, and stays ticked once true. Scores gates, mission bonuses, a landing bonus scaled by how
-// gentle the touchdown was and how close to the centreline, and a stop bonus. Also supplies the
-// navigation target (next gate, departure goal or final fix) for the HUD cue and the ND.
-import * as THREE from 'three';
+// The sortie: DEPARTURE, then GATE RUN (a gate sortie) or INTERCEPT (a combat sortie), then
+// RECOVERY. Every step ticks from live flight or combat state, never a timer, and stays ticked once
+// true. Scores gates, kills (and the combat penalties), mission bonuses, a landing bonus scaled by
+// how gentle the touchdown was and how close to the centreline, and a stop bonus. Also supplies the
+// navigation target (next gate, nearest target, departure goal or final fix) for the HUD and ND.
 import { MISSIONS, SCORE, UNITS } from './config.js';
-import { coastZ } from './geography.js';
-
-function bearingTo(from, to) {
-  return (THREE.MathUtils.radToDeg(Math.atan2(to.x - from.x, -(to.z - from.z))) + 360) % 360;
-}
-
-function angleDiff(a, b) {
-  return Math.abs(((a - b + 540) % 360) - 180);
-}
+import { clamp } from './noise.js';
+import { angleDiffDeg, bearingDeg, RAD, Vec3 } from './vec.js';
+import { coastZ } from './world.js';
 
 export class Missions {
-  constructor(world, flight) {
+  // mode is 'sortie' or 'combat'; combat is the Combat instance a combat sortie reads.
+  constructor(world, flight, mode = 'sortie', combat = null) {
     this.world = world;
     this.flight = flight;
+    this.mode = mode;
+    this.combat = combat;
+    this.prevPos = new Vec3();
     this.reset();
   }
 
@@ -33,7 +31,9 @@ export class Missions {
       rwy: rw.numbers[0],
     };
     sortie.gates.forEach((g, i) => (fill[`g${i + 1}`] = g.name));
-    this.missions = MISSIONS.map((m) => ({
+    if (this.combat) this.combat.targets.forEach((t, i) => (fill[`t${i + 1}`] = t.name));
+    const template = MISSIONS[this.mode] || MISSIONS.sortie;
+    this.missions = template.map((m) => ({
       id: m.id,
       title: m.title,
       steps: m.steps.map((s) => ({ id: s.id, label: s.label.replace(/\{(\w+)\}/g, (_, k) => fill[k] ?? k), done: false })),
@@ -47,8 +47,9 @@ export class Missions {
     this.complete = false;
     this.failed = null;
     this.landing = null;
-    this.prevPos = this.flight.pos.clone();
-    for (let i = 0; i < this.world.course.gates.length; i++) this.world.course.setState(i, 'pending');
+    this.prevPos.copy(this.flight.pos);
+    const course = this.world.course;
+    for (let i = 0; i < course.gates.length; i++) course.setState(i, 'pending');
   }
 
   get current() {
@@ -69,9 +70,11 @@ export class Missions {
     return false;
   }
 
-  // Feed flight events (liftoff, touchdown, crash, fuel) so steps can use them.
-  onEvent(e, audio) {
+  // Flight events (liftoff, touchdown, crash, fuel, damage) feed the steps and the message line.
+  // Returns cues ('gate', 'mission') for the sound layer to play.
+  onEvent(e) {
     const f = this.flight;
+    const cues = [];
     if (e.type === 'liftoff' && this.liftoffSpeed === null) this.liftoffSpeed = e.speed;
     if (e.type === 'crash') {
       this.failed = e.cause;
@@ -86,26 +89,49 @@ export class Missions {
       this.say(`${kindText} · ${Math.round(e.sink * UNITS.FPM)} FPM`, e.kind === 'landing' ? 'good' : 'warn', 4);
       if (this.current.id === 'recovery' && e.surface === 'runway' && e.runway === this.world.runway && (e.kind === 'landing' || e.kind === 'hard')) {
         const tf = f.f;
-        const soft = 1 - THREE.MathUtils.clamp((e.sink - tf.touchSoft) / (tf.touchSafe - tf.touchSoft), 0, 1);
-        const centre = 1 - THREE.MathUtils.clamp(Math.abs(e.across) / e.runway.halfWidth, 0, 1);
+        const soft = 1 - clamp((e.sink - tf.touchSoft) / (tf.touchSafe - tf.touchSoft), 0, 1);
+        const centre = 1 - clamp(Math.abs(e.across) / e.runway.halfWidth, 0, 1);
         const bonus = Math.round(SCORE.landingMax * soft + SCORE.centrelineMax * centre);
         this.landing = { sink: e.sink, across: e.across, bonus };
         this.score += bonus;
         this.tick('touchdown', true);
         this.say(`LANDING BONUS +${bonus}`, 'good', 5);
-        audio?.event({ type: 'mission' });
+        cues.push('mission');
       }
     }
+    return cues;
   }
 
-  update(dt, audio) {
+  // Combat events: kills tick the intercept steps and score; a dry trigger costs points.
+  onCombatEvent(e) {
+    const cues = [];
+    if (e.type === 'kill') {
+      this.score += e.score;
+      const i = this.combat.targets.indexOf(e.target);
+      if (this.current.id === 'intercept') this.tick(`kill${i + 1}`, true);
+      else this.missions.forEach((m) => m.id === 'intercept' && (m.steps[i].done = true));
+      this.say(`${e.target.name} DESTROYED · +${e.score}`, 'good', 3);
+      cues.push('gate');
+    } else if (e.type === 'dry') {
+      this.score -= e.penalty;
+      this.say(`${e.weapon} · NO TARGET IN CONE · −${e.penalty}`, 'warn', 2.5);
+    } else if (e.type === 'lock') this.say(`LOCK · ${e.target.name}`, 'info', 1.5);
+    else if (e.type === 'overheat') this.say('GUN OVERHEAT · COOLING', 'warn', 2.5);
+    else if (e.type === 'system') this.say(e.system === 'engine' ? 'ENGINE HIT · THRUST REDUCED' : 'CONTROLS HIT · ROLL BIAS', 'bad', 4);
+    else if (e.type === 'playerHit') this.say(`HIT BY ${e.source} · HULL ${Math.round(e.hull)}%`, 'bad', 2);
+    return cues;
+  }
+
+  update(dt) {
     const f = this.flight;
     const world = this.world;
+    const cues = [];
     for (const m of this.messages) m.age += dt;
     this.messages = this.messages.filter((m) => m.age < m.ttl);
-    if (this.complete || this.failed) {
+    // Travel has no mission clock: missions only carry the message line there.
+    if (this.complete || this.failed || this.mode === 'travel') {
       this.prevPos.copy(f.pos);
-      return;
+      return cues;
     }
     const m = this.current;
     const rw = world.runway;
@@ -120,50 +146,55 @@ export class Missions {
       this.tick('depart', !f.onGround && gone);
     } else if (m.id === 'gates') {
       this.gateTimer += dt;
-      if (this.gateIndex < world.course.gates.length) {
-        const miss = world.course.crossed(this.gateIndex, this.prevPos, f.pos);
+      const course = world.course;
+      if (this.gateIndex < course.gates.length) {
+        const miss = course.crossed(this.gateIndex, this.prevPos, f.pos);
         if (miss >= 0) {
-          world.course.setState(this.gateIndex, 'done');
+          course.setState(this.gateIndex, 'done');
           this.score += SCORE.gate;
           this.tick(`gate${this.gateIndex + 1}`, true);
           this.say(`GATE ${this.gateIndex + 1} · +${SCORE.gate}`, 'good', 2.5);
-          audio?.event({ type: 'gate' });
+          cues.push('gate');
           this.gateIndex++;
-          if (this.gateIndex < world.course.gates.length) world.course.setState(this.gateIndex, 'next');
+          if (this.gateIndex < course.gates.length) course.setState(this.gateIndex, 'next');
         }
       }
+    } else if (m.id === 'intercept') {
+      this.gateTimer += dt;
     } else if (m.id === 'recovery') {
       const thr = rw.toWorld(-rw.halfLength, 0);
-      const target = this.gateIndex >= 0 ? world.course.fix : thr;
-      this.tick('turnBack', !f.onGround && angleDiff(f.heading, bearingTo(f.pos, target)) < 45);
+      const target = this.mode === 'sortie' ? world.course.fix : thr;
+      this.tick('turnBack', !f.onGround && angleDiffDeg(f.heading, bearingDeg(f.pos, target)) < 45);
       this.tick('gearDown', f.gearTarget === 0 && f.gear === 0);
       const l = rw.toLocal(f.pos.x, f.pos.z);
-      const runwayHeading = (THREE.MathUtils.radToDeg(rw.heading) + 360) % 360;
-      this.tick('lineUp', !f.onGround && angleDiff(f.heading, runwayHeading) < 15 && Math.abs(l.across) < 150 && l.along < -rw.halfLength - 300 && l.along > -rw.halfLength - 12000);
+      const runwayHeading = (rw.heading * RAD + 360) % 360;
+      this.tick('lineUp', !f.onGround && angleDiffDeg(f.heading, runwayHeading) < 15 && Math.abs(l.across) < 150 && l.along < -rw.halfLength - 300 && l.along > -rw.halfLength - 12000);
       this.tick('stop', f.stopped && f.surface === 'runway' && world.runwayAt(f.pos.x, f.pos.z) === rw && m.steps.find((s) => s.id === 'touchdown').done);
     }
 
-    if (m.steps.every((s) => s.done)) this.finishMission(audio);
+    if (m.steps.every((s) => s.done)) cues.push(...this.finishMission());
     this.prevPos.copy(f.pos);
+    return cues;
   }
 
-  finishMission(audio) {
+  finishMission() {
     const m = this.current;
     if (m.id === 'departure') {
       this.score += SCORE.departureBonus;
       this.say(`DEPARTURE COMPLETE · +${SCORE.departureBonus}`, 'good', 4);
-      this.world.course.setState(0, 'next');
-    } else if (m.id === 'gates') {
+      if (this.mode === 'sortie') this.world.course.setState(0, 'next');
+      else this.say('WEAPONS FREE · SPACE GUN · F MISSILE', 'info', 5);
+    } else if (m.id === 'gates' || m.id === 'intercept') {
       const bonus = SCORE.gateRunBonus + Math.max(0, Math.round((SCORE.gateRunPar - this.gateTimer) * SCORE.timeBonus));
       this.score += bonus;
-      this.say(`GATE RUN COMPLETE · +${bonus}`, 'good', 4);
+      this.say(`${m.title} COMPLETE · +${bonus}`, 'good', 4);
     } else {
       this.score += SCORE.stopBonus;
       this.complete = true;
       this.say(`SORTIE COMPLETE · SCORE ${this.score}`, 'good', 999);
     }
-    audio?.event({ type: 'mission' });
     this.index++;
+    return ['mission'];
   }
 
   // Where the pilot should be heading now, for the HUD cue and the ND.
@@ -173,26 +204,38 @@ export class Missions {
     const m = this.current;
     let point;
     let label;
-    if (m.id === 'departure') {
+    if (m.id === 'departure' && this.mode === 'sortie') {
       const g = world.course.gates[0];
       point = g ? g.centre : world.course.fix;
       label = world.sortie.departure.label.toUpperCase();
     } else if (m.id === 'gates' && this.gateIndex < world.course.gates.length) {
       point = world.course.gates[this.gateIndex].centre;
       label = `GATE ${this.gateIndex + 1}`;
+    } else if ((m.id === 'intercept' || m.id === 'departure') && this.combat && this.combat.liveTargets.length) {
+      let best = null;
+      let bestD = Infinity;
+      for (const t of this.combat.liveTargets) {
+        const d = t.pos.distanceTo(f.pos);
+        if (d < bestD) {
+          bestD = d;
+          best = t;
+        }
+      }
+      point = best.pos;
+      label = best.name;
     } else {
       const rw = world.runway;
       const l = rw.toLocal(f.pos.x, f.pos.z);
       const onFinal = l.along > -rw.halfLength - world.sortie.finalDistance - 500 && Math.abs(l.across) < 600;
       const thr = rw.toWorld(-rw.halfLength, 0);
-      point = onFinal ? new THREE.Vector3(thr.x, rw.elevation, thr.z) : world.course.fix;
-      label = onFinal ? `RWY ${rw.numbers[0]}` : 'FINAL FIX';
+      point = onFinal || this.mode !== 'sortie' ? new Vec3(thr.x, rw.elevation, thr.z) : world.course.fix;
+      label = onFinal || this.mode !== 'sortie' ? `RWY ${rw.numbers[0]}` : 'FINAL FIX';
     }
     return {
       point,
       label,
       distance: Math.hypot(point.x - f.pos.x, point.z - f.pos.z),
-      bearing: bearingTo(f.pos, point),
+      bearing: bearingDeg(f.pos, point),
     };
   }
 }

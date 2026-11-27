@@ -3,7 +3,7 @@
 // tower, hangars and a few parked aircraft. Laid out on the right-hand side of the main runway,
 // on the ground the terrain flattened for it (see apronSide in geography.js).
 import * as THREE from 'three';
-import { FLEET, PALETTE } from './config.js';
+import { FLEET, PALETTE } from '../core/config.js';
 import { createAircraftModel } from './aircraft.js';
 import { createGlowPoints } from './glow.js';
 import { createRunway } from './runway.js';

@@ -5,15 +5,32 @@
 // engines, single, twin or four-wheel bogie gear with three ways to fold, and nav lights.
 // Model space: nose toward -Z, up +Y, right wing +X, origin at the centre of gravity.
 import * as THREE from 'three';
+import { smoothstep } from '../core/noise.js';
 import { createGlowPoints } from './glow.js';
-import { smoothstep } from './noise.js';
 
 const DEG = Math.PI / 180;
 const STATIONS = 64;
 
+// The rim light every airframe material shares: surfaces seen edge-on glow faintly, so the
+// silhouette separates from a pale sky or a busy city behind it. main.js sets it per time of day.
+export const AIRCRAFT_RIM = { value: new THREE.Color(0x8fb8ff).multiplyScalar(0.5) };
+
+function withRim(material) {
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.rimColor = AIRCRAFT_RIM;
+    shader.fragmentShader = 'uniform vec3 rimColor;\n' + shader.fragmentShader.replace(
+      '#include <emissivemap_fragment>',
+      `#include <emissivemap_fragment>
+      float rimEdge = 1.0 - abs(dot(normalize(vViewPosition), normal));
+      totalEmissiveRadiance += rimColor * pow(rimEdge, 2.6);`,
+    );
+  };
+  return material;
+}
+
 function makeMaterials(spec, parked) {
   const l = spec.livery;
-  const std = (color, rough = 0.45) => new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: 0.0 });
+  const std = (color, rough = 0.45) => withRim(new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: 0.0 }));
   return {
     top: std(l.top),
     bottom: std(l.bottom),
@@ -26,7 +43,7 @@ function makeMaterials(spec, parked) {
     dark: std(0x1c1f23, 0.7),
     tyre: std(0x161616, 0.9),
     prop: std(0x202326, 0.6),
-    glass: new THREE.MeshStandardMaterial({ color: l.window, roughness: 0.06, metalness: 0.0, transparent: true, opacity: 0.85 }),
+    glass: new THREE.MeshStandardMaterial({ color: l.glazing, roughness: 0.06, metalness: 0.0, transparent: true, opacity: 0.85 }),
     parked,
   };
 }
@@ -138,7 +155,7 @@ function liveryTexture(spec) {
   // Cabin windows and doors.
   if (b.cabin) {
     const pitch = 0.55 * pv;
-    ctx.fillStyle = hex(l.window);
+    ctx.fillStyle = hex(l.glazing);
     for (const side of [-1, 1]) {
       const u = uAt(0.3, side) * W;
       for (let y = yOf(b.cabin[1]); y < yOf(b.cabin[0]); y += pitch) {
@@ -392,7 +409,7 @@ export function createAircraftModel(spec, { parked = false } = {}) {
   group.add(hull);
 
   // Fuselage with its painted livery.
-  const bodyMat = new THREE.MeshStandardMaterial({ map: liveryTexture(spec), roughness: 0.42, metalness: 0.0 });
+  const bodyMat = withRim(new THREE.MeshStandardMaterial({ map: liveryTexture(spec), roughness: 0.42, metalness: 0.0 }));
   hull.add(new THREE.Mesh(fuselageGeometry(b), bodyMat));
   if (spec.gear.sponsons) {
     for (const side of [-1, 1]) {

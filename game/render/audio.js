@@ -1,7 +1,8 @@
 // Engine, wind and cockpit sounds synthesised with WebAudio, no sound files. Each engine kind
 // has its own voice: a piston's firing buzz, a turboprop's blade-pass drone and compressor
 // whine, a jet's filtered roar and fan whine. Wind rises with airspeed; a stall horn, gate and
-// landing chimes, gear motor and impact are one-shots. Starts on the first key or click.
+// landing chimes, gear motor, impact, gun, missile, lock tone, hits and kills are one-shots.
+// Starts on the first key or click. It reads core state and plays it, like the rest of render/.
 export function createAudio() {
   let ctx = null;
   let master = null;
@@ -191,6 +192,11 @@ export function createAudio() {
       else if (e.type === 'crash') thump(2.2, 900, 1.2);
       else if (e.type === 'gear') thump(1.2, 160, 0.15);
       else if (e.type === 'warning') blip([880, 880], 0.08, 'square', 0.06);
+      else if (e.type === 'gun') thump(0.07, 2600, 0.1);
+      else if (e.type === 'missileAway') thump(0.9, 1400, 0.35);
+      else if (e.type === 'kill') thump(1.6, 600, 1.0);
+      else if (e.type === 'playerHit') thump(0.2, 3000, 0.5);
+      else if (e.type === 'lock') blip([1200, 1600], 0.05, 'square', 0.05);
     },
   };
 }

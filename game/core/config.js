@@ -1,7 +1,8 @@
 // Every tuning constant for Skyward Vector lives here: the world and its regions, the airfields,
 // the cities, the fleet (geometry, livery, flight constants, cockpit), sorties, palette, lighting,
-// camera, HUD and score. Distances are metres, speeds m/s, angles radians unless a name says
-// otherwise. The HUD converts to knots and feet with UNITS and nowhere else.
+// camera, HUD, score, the modes, combat and travel. Distances are metres, speeds m/s, angles
+// radians unless a name says otherwise. The HUD converts to knots and feet with UNITS and nowhere
+// else. Plain data only: this file is core/ and becomes one Luau ModuleScript of tables.
 
 const DEG = Math.PI / 180;
 
@@ -15,8 +16,8 @@ export const UNITS = {
 };
 
 // ---------------------------------------------------------------------------------------------
-// World. x east, z south (north is -z, as three.js looks down -z). The volcanic archipelago sits
-// around the origin; the mainland coast with the three cities runs along the south.
+// World. x east, z south (north is -z, the renderer's forward). The volcanic archipelago sits
+// around the origin; the mainland coast with Jakarta, Surabaya and Denpasar runs along the south.
 export const WORLD = {
   size: 24000, // the coarse heightfield spans x and z in [-12000, 12000]
   grid: 320, // coarse cells per side (75 m)
@@ -71,8 +72,9 @@ export const FIELDS = [
     sortie: 'archipelago',
   },
   {
+    // Runway 27: landing west, so a short final has the skyline, Monas and the bay ahead and right.
     id: 'jakarta', name: 'Jakarta International', region: 'Jakarta', style: 'international',
-    runways: [{ x: -2700, inland: 2600, heading: 90 * DEG, length: 3800, width: 60, elevation: 9 }],
+    runways: [{ x: -2700, inland: 2600, heading: 270 * DEG, length: 3800, width: 60, elevation: 9 }],
     sortie: 'jakarta',
   },
   {
@@ -107,6 +109,10 @@ export const CITIES = [
     river: [[-6300, -120], [-6450, 900], [-6150, 2100], [-6700, 3600]], // x, metres inland
     port: { x: -9300, width: 900, reach: 650 },
     landmarks: ['twinTowers', 'obelisk', 'stadium', 'bridge'],
+    // Landmark sites in metres from the city centre (x east, z south) and their heights. They are
+    // drawn taller than life so they still read from a runway 6 km away.
+    obelisk: { dx: 2200, dz: 640, plinth: 14, shaft: 230, flame: 40, width: 15 },
+    twinTowers: { dx: 620, dz: -420, height: 420, spire: 70 },
   },
   {
     id: 'surabaya', name: 'Surabaya', x: 3500, inland: 1200, radius: 2100, elevation: 6,
@@ -135,7 +141,7 @@ export const FLEET = {
     tail: { type: 'H', finHeight: 1.05, finBelow: 0.42, finRootChord: 0.68, finTipChord: 0.3, finSweep: 20 * DEG, finLE: 3.5, stabSpan: 1.9, stabRootChord: 0.91, stabTipChord: 0.48, stabSweep: 11 * DEG, stabLE: 3.25, stabY: 0.08 },
     engines: [{ kind: 'nose-prop', z: -3.55, propRadius: 1.12, blades: 3 }],
     gear: { nose: { z: -2.55, attachY: -0.5, radius: 0.22, wheels: 1 }, mains: [{ x: 1.55, z: 0.25, attachY: -0.38, radius: 0.28, wheels: 1, fold: 'in' }] },
-    livery: { top: 0xece5d3, bottom: 0xece5d3, cheat: 0xd8492a, accent: 0xd8492a, trim: 0x23303d, engine: 0xd8492a, window: 0x1d3446 },
+    livery: { top: 0xece5d3, bottom: 0xece5d3, cheat: 0xd8492a, accent: 0xd8492a, trim: 0x23303d, engine: 0xd8492a, glazing: 0x1d3446 },
     chase: { distance: 15, height: 3.8, lookAhead: 24 },
     cockpit: {
       eye: [0, 0.98, -0.35], deck: { width: 1.05, floor: 0.12, ceiling: 1.35, front: -1.2, back: 0.45 },
@@ -165,11 +171,11 @@ export const FLEET = {
     tail: { type: 'T', finHeight: 4.9, finBelow: 0, finRootChord: 4.0, finTipChord: 2.4, finSweep: 32 * DEG, finLE: 9.6, stabSpan: 3.9, stabRootChord: 1.9, stabTipChord: 1.1, stabSweep: 10 * DEG, stabLE: 0, stabY: 0 },
     engines: [{ kind: 'turboprop', xs: [4.2], drop: 0.3, radius: 0.6, length: 5.2, ahead: 2.6, propRadius: 1.95, blades: 6 }],
     gear: { nose: { z: -9.6, attachY: -1.05, radius: 0.36, wheels: 2 }, mains: [{ x: 1.75, z: 1.1, attachY: -1.0, radius: 0.48, wheels: 2, fold: 'up' }], sponsons: true },
-    livery: { top: 0xf4f4f0, bottom: 0x2b5f8a, cheat: 0xf2a33a, accent: 0x2b5f8a, trim: 0x1d2a36, engine: 0xf4f4f0, window: 0x18232e },
+    livery: { top: 0xf4f4f0, bottom: 0x2b5f8a, cheat: 0xf2a33a, accent: 0x2b5f8a, trim: 0x1d2a36, engine: 0xf4f4f0, glazing: 0x18232e },
     chase: { distance: 48, height: 11, lookAhead: 60 },
     cockpit: {
       eye: [-0.55, 0.55, -9.9], deck: { width: 2.2, floor: -0.45, ceiling: 1.25, front: -10.9, back: -8.2 },
-      seats: 2, panel: 'glass', overhead: true, door: true, crewRest: false,
+      seats: 2, panel: 'glass', overhead: true, door: true, crewRest: false, glare: 0.2,
       cabin: { from: -8.0, to: 8.5, width: 2.5, floor: -0.85, ceiling: 1.15, seatsLeft: 2, seatsRight: 2, pitch: 0.8 },
       walk: [{ min: [-0.75, 0.75, -10.2], max: [0.75, 0.95, -8.5] }, { min: [-0.35, 0.75, -8.6], max: [0.35, 0.95, -7.6] }],
     },
@@ -196,11 +202,11 @@ export const FLEET = {
     tail: { type: 'conventional', finHeight: 6.0, finBelow: 0, finRootChord: 5.4, finTipChord: 1.9, finSweep: 38 * DEG, finLE: 13.4, stabSpan: 6.2, stabRootChord: 3.6, stabTipChord: 1.3, stabSweep: 30 * DEG, stabLE: 15.0, stabY: 0.4 },
     engines: [{ kind: 'fan', xs: [5.75], drop: 1.3, radius: 1.0, length: 4.3, ahead: 2.6 }],
     gear: { nose: { z: -12.5, attachY: -1.6, radius: 0.42, wheels: 2 }, mains: [{ x: 3.8, z: 1.6, attachY: -1.4, radius: 0.6, wheels: 2, fold: 'in' }] },
-    livery: { top: 0xffffff, bottom: 0xc9ced4, cheat: 0x1aa59a, accent: 0x1aa59a, trim: 0x24323d, engine: 0x1aa59a, window: 0x161e26 },
+    livery: { top: 0xffffff, bottom: 0xc9ced4, cheat: 0x1aa59a, accent: 0x1aa59a, trim: 0x24323d, engine: 0x1aa59a, glazing: 0x161e26 },
     chase: { distance: 66, height: 15, lookAhead: 80 },
     cockpit: {
       eye: [-0.6, 0.75, -14.9], deck: { width: 3.0, floor: -0.45, ceiling: 1.45, front: -15.9, back: -12.9 },
-      seats: 2, panel: 'glass', overhead: true, door: true, crewRest: false,
+      seats: 2, panel: 'glass', overhead: true, door: true, crewRest: false, glare: 0.3,
       cabin: { from: -12.6, to: 14, width: 3.5, floor: -0.95, ceiling: 1.35, seatsLeft: 3, seatsRight: 3, pitch: 0.8 },
       walk: [{ min: [-1.0, 0.95, -15.3], max: [1.0, 1.15, -13.2] }, { min: [-0.4, 0.95, -13.3], max: [0.4, 1.15, -12.2] }],
     },
@@ -233,11 +239,11 @@ export const FLEET = {
         { x: 1.9, z: 7.0, attachY: -2.9, radius: 0.66, wheels: 4, fold: 'fwd' },
       ],
     },
-    livery: { top: 0xf5f3ee, bottom: 0x2d3e63, cheat: 0xc9a227, accent: 0x2d3e63, trim: 0x1b2438, engine: 0xd9dce0, window: 0x141b26 },
+    livery: { top: 0xf5f3ee, bottom: 0x2d3e63, cheat: 0xc9a227, accent: 0x2d3e63, trim: 0x1b2438, engine: 0xd9dce0, glazing: 0x141b26 },
     chase: { distance: 128, height: 30, lookAhead: 150 },
     cockpit: {
       eye: [-0.65, 3.55, -26.0], deck: { width: 3.6, floor: 2.45, ceiling: 4.75, front: -27.2, back: -23.4 },
-      seats: 2, panel: 'glass', overhead: true, door: true, crewRest: true,
+      seats: 2, panel: 'glass', overhead: true, door: true, crewRest: true, glare: 0.3,
       cabin: { from: -23.2, to: -6.5, width: 4.0, floor: 2.3, ceiling: 4.6, seatsLeft: 2, seatsRight: 2, pitch: 1.0 },
       walk: [{ min: [-1.2, 4.0, -26.4], max: [1.2, 4.2, -23.8] }, { min: [-0.45, 4.0, -24.0], max: [0.45, 4.2, -22.6] }],
     },
@@ -275,16 +281,18 @@ export const SORTIES = {
     ],
     finalDistance: 3200,
   },
+  // Depart west from 27, turn out over the bay, loop the port, the stadium and the skyline, then a
+  // downwind leg east along the coast and a final from the east with the city ahead.
   jakarta: {
     departure: { kind: 'coast', label: 'Climb out over the bay' },
     gates: [
-      { x: -1500, z: 3600, alt: 520, name: 'bay outbound' },
-      { x: -5200, z: 3700, alt: 480, name: 'river mouth' },
-      { x: -7400, z: 5900, alt: 560, name: 'skyline' },
-      { x: -9600, z: 7900, alt: 480, name: 'stadium' },
-      { x: -10800, z: 6400, alt: 420, name: 'west final' },
+      { x: -5600, z: 3800, alt: 480, name: 'bay outbound' },
+      { x: -9400, z: 4300, alt: 420, name: 'container port' },
+      { x: -9900, z: 7700, alt: 480, name: 'stadium' },
+      { x: -7300, z: 6500, alt: 600, name: 'skyline' },
+      { x: -1500, z: 3900, alt: 520, name: 'downwind' },
     ],
-    finalDistance: 7000,
+    finalDistance: 4000,
   },
   surabaya: {
     departure: { kind: 'coast', label: 'Climb out over the strait' },
@@ -346,19 +354,21 @@ export const PALETTE = {
   hudGround: '#7a5434',
 };
 
-// Two times of day. Dusk lights the city windows, streets and cockpit displays.
+// Two times of day. Dusk lights the city facades, streets and cockpit displays.
 export const TIME_OF_DAY = {
   day: {
     sunAzimuth: 215 * DEG, sunElevation: 26 * DEG,
-    zenith: 0x2a63ad, horizon: 0xc6d6e0, glow: 0xffd9a0, sun: 0xfff1d6, fog: 0xc6d6e0,
+    zenith: 0x2559a3, horizon: 0xb2c9dc, glow: 0xffd9a0, sun: 0xfff1d6, fog: 0xb6cbdc,
     sunIntensity: 2.4, hemiSky: 0xcfe2ff, hemiGround: 0x4a4436, hemiIntensity: 0.95,
-    cloudLit: 0xffffff, cloudShade: 0x9aa6b4, seaColor: 0x1b6385, exposure: 1.0, night: 0,
+    cloudLit: 0xffffff, cloudShade: 0x9aa6b4, seaColor: 0x1d7196, seaHorizon: 0x0f3f68, exposure: 1.0, night: 0,
+    fogNear: 5000, fogFar: 26000,
   },
   dusk: {
     sunAzimuth: 292 * DEG, sunElevation: 2.5 * DEG,
     zenith: 0x1a2650, horizon: 0xe7926a, glow: 0xff9a52, sun: 0xffb070, fog: 0x8a6f7a,
     sunIntensity: 1.1, hemiSky: 0x6a6fa8, hemiGround: 0x2a2228, hemiIntensity: 0.55,
-    cloudLit: 0xffb08a, cloudShade: 0x4a4560, seaColor: 0x23314e, exposure: 1.1, night: 1,
+    cloudLit: 0xffb08a, cloudShade: 0x4a4560, seaColor: 0x23314e, seaHorizon: 0x1c2446, exposure: 1.1, night: 1,
+    fogNear: 3000, fogFar: 18000,
   },
 };
 
@@ -388,8 +398,13 @@ export const HUD = {
   margin: 18,
   tapeHeight: 300,
   tapeWidth: 78,
-  aiRadius: 70,
+  aiRadius: 56,
   minimapSize: 168,
+  // The primary readouts (speed, altitude, heading) are drawn this large and lit, so they
+  // still read when the whole frame is shrunk to a 240 px thumbnail.
+  primarySize: 58,
+  glow: '#5dffb4',
+  glowBlur: 16,
 };
 
 export const SCORE = {
@@ -403,36 +418,120 @@ export const SCORE = {
   stopBonus: 400,
 };
 
-// Mission template; labels with {vr} and {climb} are filled from the selected aircraft.
-export const MISSIONS = [
-  {
-    id: 'departure', title: 'DEPARTURE',
-    steps: [
-      { id: 'throttle', label: 'Takeoff power set' },
-      { id: 'rotate', label: 'Rotate at {vr} KT' },
-      { id: 'gearUp', label: 'Gear up after lift-off' },
-      { id: 'climb', label: 'Climb through {climb} FT AGL' },
-      { id: 'depart', label: '{depart}' },
-    ],
-  },
-  {
-    id: 'gates', title: 'GATE RUN',
-    steps: [
-      { id: 'gate1', label: 'Gate 1 · {g1}' },
-      { id: 'gate2', label: 'Gate 2 · {g2}' },
-      { id: 'gate3', label: 'Gate 3 · {g3}' },
-      { id: 'gate4', label: 'Gate 4 · {g4}' },
-      { id: 'gate5', label: 'Gate 5 · {g5}' },
-    ],
-  },
-  {
-    id: 'recovery', title: 'RECOVERY',
-    steps: [
-      { id: 'turnBack', label: 'Turn back toward the field' },
-      { id: 'gearDown', label: 'Gear down' },
-      { id: 'lineUp', label: 'Line up on final for {rwy}' },
-      { id: 'touchdown', label: 'Touch down on the runway' },
-      { id: 'stop', label: 'Stop on the runway' },
-    ],
-  },
+// The ways to fly, picked in the hangar.
+export const MODES = [
+  { id: 'sortie', name: 'Gate sortie', blurb: 'depart, fly five gates, recover to the field' },
+  { id: 'combat', name: 'Combat sortie', blurb: 'depart, splash 3 drones and 2 range targets, recover' },
+  { id: 'travel', name: 'Travel', blurb: 'free flight, no clock: find the named places of the archipelago' },
 ];
+
+// Mission templates per mode; labels with {vr}, {climb} and the like are filled from the selected
+// aircraft, the field's sortie and the combat roster.
+const DEPARTURE = {
+  id: 'departure', title: 'DEPARTURE',
+  steps: [
+    { id: 'throttle', label: 'Takeoff power set' },
+    { id: 'rotate', label: 'Rotate at {vr} KT' },
+    { id: 'gearUp', label: 'Gear up after lift-off' },
+    { id: 'climb', label: 'Climb through {climb} FT AGL' },
+    { id: 'depart', label: '{depart}' },
+  ],
+};
+const RECOVERY = {
+  id: 'recovery', title: 'RECOVERY',
+  steps: [
+    { id: 'turnBack', label: 'Turn back toward the field' },
+    { id: 'gearDown', label: 'Gear down' },
+    { id: 'lineUp', label: 'Line up on final for {rwy}' },
+    { id: 'touchdown', label: 'Touch down on the runway' },
+    { id: 'stop', label: 'Stop on the runway' },
+  ],
+};
+export const MISSIONS = {
+  sortie: [
+    DEPARTURE,
+    {
+      id: 'gates', title: 'GATE RUN',
+      steps: [
+        { id: 'gate1', label: 'Gate 1 · {g1}' },
+        { id: 'gate2', label: 'Gate 2 · {g2}' },
+        { id: 'gate3', label: 'Gate 3 · {g3}' },
+        { id: 'gate4', label: 'Gate 4 · {g4}' },
+        { id: 'gate5', label: 'Gate 5 · {g5}' },
+      ],
+    },
+    RECOVERY,
+  ],
+  combat: [
+    DEPARTURE,
+    {
+      id: 'intercept', title: 'INTERCEPT',
+      steps: [
+        { id: 'kill1', label: 'Splash {t1}' },
+        { id: 'kill2', label: 'Splash {t2}' },
+        { id: 'kill3', label: 'Splash {t3}' },
+        { id: 'kill4', label: 'Destroy {t4}' },
+        { id: 'kill5', label: 'Destroy {t5}' },
+      ],
+    },
+    RECOVERY,
+  ],
+};
+
+// ---------------------------------------------------------------------------------------------
+// Combat. Positions are in the home field's main-runway frame (along the landing direction from
+// the runway centre, across to the right), so every field gets a range of the same shape.
+export const COMBAT = {
+  gun: {
+    rounds: 480, rate: 14, muzzle: 880, ttl: 1.5, damage: 9, spread: 0.004,
+    heatPerRound: 0.02, cool: 0.3, clearAt: 0.35, // heat 0..1; at 1 the gun locks out until it cools to clearAt
+  },
+  missile: {
+    count: 4, lockCone: 5 * DEG, lockRange: 4200, lockTime: 1.1,
+    speed: 310, accel: 120, turnRate: 0.75, ttl: 12, damage: 140, fuse: 14,
+  },
+  // A trigger pulled with nothing inside this cone and range costs points.
+  dryCone: 12 * DEG, dryRange: 3000, dryPenalty: 40,
+  drone: {
+    names: ['KITE-1', 'KITE-2', 'KITE-3'], hp: 100, radius: 12, speed: 46, score: 600,
+    fireRange: 1400, fireCone: 30 * DEG, fireEvery: 3.2, hitChance: 0.35, hitDamage: 6,
+  },
+  patrols: [
+    { along: 3200, across: -1400, alt: 320, radius: 700, phase: 0.0 },
+    { along: 4300, across: 900, alt: 420, radius: 850, phase: 2.1 },
+    { along: 1800, across: 2200, alt: 280, radius: 600, phase: 4.2 },
+  ],
+  patrolClearance: 140, // drones orbit at least this far above the highest ground under their circle
+  ground: {
+    hp: 160, radius: 16, score: 450,
+    flakRange: 1600, flakEvery: 4.5, hitChance: 0.3, hitDamage: 5,
+  },
+  groundTargets: [
+    { name: 'RANGE RADAR', along: 0.32, across: -180, kind: 'radar' }, // along as a fraction of the runway length
+    { name: 'RANGE LAUNCHER', along: -0.18, across: -230, kind: 'launcher' },
+  ],
+  // What a hit on the player can break besides the hull.
+  engineHitChance: 0.22, engineThrust: 0.6,
+  controlHitChance: 0.18, rollBias: 0.14,
+  seed: 4401,
+};
+
+// ---------------------------------------------------------------------------------------------
+// Travel: named places across the archipelago and the coast. A place is x/z, x plus metres
+// inland of the coast, or a city landmark; world.js resolves them all to x/z.
+export const TRAVEL = {
+  radius: 750, // fly within this many metres (horizontally) to discover a place
+  waypoints: [
+    { id: 'crater', name: 'Calder crater', x: 520, z: 420 },
+    { id: 'westreach', name: 'Westreach peaks', x: -2300, z: 450 },
+    { id: 'saddle', name: 'Northern saddle', x: -350, z: -1800 },
+    { id: 'emberkey', name: 'Emberkey sound', x: 2000, z: 250 },
+    { id: 'garam', name: 'Garam strait', x: 3700, z: 4060 },
+    { id: 'shipyards', name: 'Surabaya shipyards', x: 5200, inland: -100 },
+    { id: 'terraces', name: 'Denpasar terraces', x: 8400, inland: 3200 },
+    { id: 'crown', name: 'Ember Crown volcano', x: 5600, z: 10900 },
+    { id: 'throne', name: 'Ash Throne volcano', x: -4300, z: 10600 },
+    { id: 'monas', name: 'Monas obelisk', city: 'jakarta', landmark: 'obelisk' },
+    { id: 'port', name: 'Jakarta container port', x: -9300, inland: -300 },
+  ],
+};

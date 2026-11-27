@@ -10,11 +10,18 @@ was written for this entry.
 
 ## What it is
 
-You pick an airframe and a field in the hangar, then fly a sortie: five gate runs over a
-recognisable archipelago, then a recovery leg back to the runway. Four aircraft of very
-different mass and inertia, four fields with their own terrain and runway length, three
-missions with their own goals, and a damage and fuel model that turns each sortie into a
-decision about how hard to push.
+You pick a mode, an airframe and a field in the hangar, then fly:
+
+- **Gate sortie**: depart, fly five gates over a recognisable archipelago and coast, then recover
+  to the runway. Jakarta's ends on a final into runway 27 with Monas and the skyline ahead.
+- **Combat sortie**: depart, then splash three patrol drones and two range targets on the
+  airfield with a gun (finite rounds, heat, overheat) and missiles (hold the target in the cone
+  to lock), while the drones and a flak launcher shoot back at your hull, engine and controls.
+- **Travel**: free flight with no clock across eleven named places, from the Calder crater to
+  the Ember Crown volcano; each one you reach stays discovered for the session.
+
+Four aircraft of very different mass and inertia, four fields with their own terrain and runway
+length, and a damage and fuel model that turns each sortie into a decision about how hard to push.
 
 The fleet is one parameterised builder driven by a table, so the same code that draws the
 light single also draws the four-engine widebody with its upper deck:
@@ -35,7 +42,8 @@ node serve.ts
 ```
 
 `W`/`S` pitch, `A`/`D` roll, `Q`/`E` rudder, `Shift`/`Ctrl` throttle, `G` gear, `B` brakes,
-`C` cycles chase, cockpit, walk and orbit, `R` restarts the sortie, `H` shows help.
+`Space` brakes on the ground and fires the gun in the air, `F` fires a missile, `C` cycles chase,
+cockpit and walk, `R` restarts, `H` shows help. In the hangar, `Tab` picks the mode.
 
 Two cameras matter beyond the chase view. **Cockpit** puts you in the pilot's seat with the
 glass panel, centre pedestal and overhead live in front of you. **Walk** stands you up inside
@@ -44,29 +52,43 @@ seat — so you can cross the deck and look out of the side windows while the ai
 
 ## How it is built
 
-`game/src/` is split so each file has one job:
+The game is split into a portable simulation and the layer that draws it, so the simulation can
+be ported to Luau as-is (see [`game/core/README.md`](game/core/README.md) for the module table and
+the translation notes).
+
+`game/core/` is plain JavaScript that imports only itself: no three.js, no page, no frame loop.
 
 | File | Job |
 | --- | --- |
-| `main.js` | the game loop, the view state machine, the hangar hand-off |
-| `config.js` | the fleet, the fields, the camera and lighting tables |
-| `world.js` | assembles a field from terrain, sky, runway, gates and city |
-| `terrain.js`, `noise.js` | the heightfield and the noise it is built from |
-| `geography.js` | where the archipelago, the cities and their airfields sit |
-| `city.js` | Jakarta, Surabaya and Denpasar: blocks, towers, port, coast |
-| `airport.js` | runway, taxiway, apron, terminal and tower for each field |
-| `aircraft.js` | the parameterised airframe builder: wings, engines, gear, livery |
-| `cockpit.js` | the flight deck, the cabin and the walking pilot's box |
-| `flight.js` | the flight model: lift, drag, thrust, gear, damage, fuel |
-| `camera.js` | chase spring, cockpit eye, walk eye, hangar orbit |
-| `hud.js` | tapes, compass, minimap, annunciators, mission card |
-| `missions.js` | the three sorties and their steps |
-| `gates.js` | the checkpoint rings and their state |
-| `effects.js`, `glow.js` | contrails, spray, crash and the emissive pass |
-| `sky.js` | gradient sky, sun, cloud deck, the environment map |
-| `runway.js` | the strip geometry and its markings |
-| `input.js`, `audio.js` | keyboard and mouse, and the synthesised sound |
-| `shots.js` | frozen camera states for the screenshots |
+| `vec.js` | Vec3, Quat and a YXZ Euler: the maths the core runs on |
+| `config.js` | every tuning constant: fleet, fields, cities, sorties, combat, travel, HUD |
+| `noise.js` | the seeded PRNG and value noise the world is built from |
+| `world.js` | geography, the analytic heightfield, the ground grids, the world model |
+| `course.js` | the gate rings of a sortie as data, and the crossing test |
+| `flight.js` | the flight model: lift, drag, thrust, gear, damage, fuel, touchdown |
+| `missions.js` | the sortie state machine, scoring and the nav target |
+| `combat.js` | gun and missiles, drones and range targets, damage both ways |
+| `travel.js` | the named places, discovery and the next target |
+
+`game/render/` draws that state with three.js; `game/hud/` is the 2D layer and the DOM.
+
+| File | Job |
+| --- | --- |
+| `render/scene.js` | assembles terrain, sea, sky, airfields, cities, forest, rings, beacons |
+| `render/terrain.js`, `render/sea.js`, `render/sky.js` | the ground meshes, the water, the sky, sun and fog |
+| `render/city.js` | Jakarta (Monas, the twin towers, the port), Surabaya and Denpasar |
+| `render/airport.js`, `render/runway.js` | aprons, terminals, towers; runway paint, lights and PAPI |
+| `render/aircraft.js`, `render/cockpit.js` | the parameterised airframe builder; the flight deck and cabin |
+| `render/camera.js` | chase spring, cockpit eye, walk eye, hangar orbit |
+| `render/gates.js` | the gate rings and the travel beacons |
+| `render/effects.js`, `render/glow.js` | drones, tracers, missiles, smoke and fire; glowing lights |
+| `render/audio.js` | synthesised engine, wind and weapon sound |
+| `hud/hud.js` | lit primary readouts, tapes, attitude, weapons, target boxes, mission and travel panels |
+| `hud/hangar.js`, `hud/input.js` | the hangar screen; keyboard and mouse |
+| `main.js`, `shots.js` | boot and the frame loop; named frozen states for the screenshots |
+
+`node tools/core-sim.mjs` runs the core headless (a takeoff, a gun pass at a drone, a travel
+discovery) and exits non-zero if any check fails.
 
 three.js r180 is vendored under `game/vendor/` as a minified build; the dossier lists it as
 vendored and it is never shown as this entry's source.

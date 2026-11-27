@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url';
 const here = fileURLToPath(new URL('.', import.meta.url));
 const gameRoot = resolve(here, '..', 'game');
 const CHROME = process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
-const ALL = ['cover', 'cockpit', 'walk', 'approach', 'kestrel', 'kepodang', 'alap', 'kestrelCockpit', 'alapCockpit', 'hangar', 'jakartaOverview', 'duskOverview'];
+const ALL = ['cover', 'cockpit', 'combat', 'travel', 'walk', 'approach', 'kestrel', 'kepodang', 'alap', 'kestrelCockpit', 'alapCockpit', 'hangar', 'jakartaOverview', 'duskOverview'];
 
 const args = process.argv.slice(2);
 const opt = (name, fallback) => {

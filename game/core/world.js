@@ -1,12 +1,129 @@
-// The heightfield: one analytic sample() for the whole 24 km world (archipelago, spine, crater,
-// mainland coast and volcanoes, Jakarta's river, the port pier, shipyard quay, flattened cities,
-// Denpasar's terraces and every runway pad), drawn as a coarse 75 m mesh with a fine 18.75 m
-// patch around the active field cut into it. heightAt() interpolates the very triangles that are
-// drawn at that spot, so wheels, camera, AGL and gate clearance agree with what is on screen.
-import * as THREE from 'three';
-import { CITIES, PALETTE, RUNWAY, SEED, WORLD } from './config.js';
-import { AIRFIELDS, CITY_SITES, coastZ, distanceToPolyline } from './geography.js';
+// The world as numbers. Where things are (the mainland coastline, the airfields and cities resolved
+// from "metres inland of the coast" into world coordinates and runway frames, landmark and travel
+// sites), the one analytic heightfield for the whole 24 km world (archipelago, spine, crater,
+// mainland coast and volcanoes, Jakarta's river, the port pier, the shipyard quay, flattened cities,
+// Denpasar's terraces and every runway pad), and the ground the simulation stands on: a coarse
+// 75 m grid with a fine 18.75 m patch around the active field. heightAt() interpolates exactly the
+// triangles render/terrain.js draws from these grids, so wheels, camera, AGL and gate clearance all
+// agree with what is on screen. createWorldModel() is what flight, missions, combat and travel ask.
+import { CITIES, FIELDS, RUNWAY, SEED, SORTIES, TRAVEL, WORLD } from './config.js';
+import { createCourse } from './course.js';
 import { clamp, createNoise, lerp, smoothstep } from './noise.js';
+import { Vec3 } from './vec.js';
+
+// --- geography --------------------------------------------------------------------------------
+
+// The mainland's smooth coastline: z of the waterline at a given x.
+export function coastZ(x) {
+  const m = WORLD.mainland;
+  let z = m.coastBase;
+  for (const [amp, wave, phase] of m.coastWaves) z += amp * Math.sin(x / wave + phase);
+  return z;
+}
+
+// Runway frame: along is metres toward the runway heading from its centre, across is metres to
+// the right of the centreline. Threshold 1 (landing in the heading direction) is at along = -L/2.
+export function createRunwayFrame(r) {
+  const dirX = Math.sin(r.heading);
+  const dirZ = -Math.cos(r.heading);
+  return {
+    ...r,
+    dirX,
+    dirZ,
+    halfLength: r.length / 2,
+    halfWidth: r.width / 2,
+    toLocal(x, z) {
+      const dx = x - r.x;
+      const dz = z - r.z;
+      return { along: dx * dirX + dz * dirZ, across: dx * -dirZ + dz * dirX };
+    },
+    toWorld(along, across) {
+      return { x: r.x + dirX * along - dirZ * across, z: r.z + dirZ * along + dirX * across };
+    },
+    contains(x, z, margin = 0) {
+      const l = this.toLocal(x, z);
+      return Math.abs(l.across) <= r.width / 2 + margin && Math.abs(l.along) <= r.length / 2 + margin;
+    },
+  };
+}
+
+// Runway designators from the heading: 270 degrees -> "27" and "09".
+export function runwayNumbers(heading) {
+  const deg = ((heading * 180) / Math.PI + 360) % 360;
+  const a = Math.round(deg / 10) % 36 || 36;
+  const b = ((a + 17) % 36) + 1;
+  const pad = (n) => String(n).padStart(2, '0');
+  return [pad(a), pad(b)];
+}
+
+function resolvePoint(p) {
+  return p.inland === undefined ? { x: p.x, z: p.z } : { x: p.x, z: coastZ(p.x) + p.inland };
+}
+
+// How far the terminal side of a field reaches across from the main runway's edge; the terrain
+// is flattened that far so aprons and terminals sit on level ground.
+const APRON_SIDE = { strip: 60, regional: 330, international: 470 };
+
+export const AIRFIELDS = FIELDS.map((f) => ({
+  ...f,
+  runways: f.runways.map((r, i) => {
+    const at = resolvePoint(r);
+    const apronSide = i === 0 ? APRON_SIDE[f.style] : 0;
+    return createRunwayFrame({ ...r, x: at.x, z: at.z, numbers: runwayNumbers(r.heading), apronSide });
+  }),
+}));
+
+export const CITY_SITES = CITIES.map((c) => {
+  const at = resolvePoint(c);
+  return {
+    ...c,
+    x: at.x,
+    z: at.z,
+    river: c.river ? c.river.map(([x, inland]) => ({ x, z: coastZ(x) + inland })) : null,
+  };
+});
+
+// Where a city's configured landmark stands, in world x/z.
+export function landmarkSite(city, name) {
+  const l = city[name];
+  return l ? { x: city.x + l.dx, z: city.z + l.dz } : null;
+}
+
+export function airfieldById(id) {
+  return AIRFIELDS.find((f) => f.id === id) || AIRFIELDS[0];
+}
+
+// The runway any field launches from and recovers to is its first, longest runway.
+export function mainRunway(field) {
+  return field.runways[0];
+}
+
+// Is this point inside a runway's protected area (pavement, overrun, or the first part of an approach)?
+export function inRunwayProtection(x, z, margin = 120, approach = 1500, funnel = 160) {
+  for (const f of AIRFIELDS) {
+    for (const r of f.runways) {
+      const l = r.toLocal(x, z);
+      if (Math.abs(l.across) <= r.halfWidth + margin && Math.abs(l.along) <= r.halfLength + margin) return true;
+      const beyond = Math.abs(l.along) - r.halfLength;
+      if (beyond > 0 && beyond < approach && Math.abs(l.across) < funnel + beyond * 0.08) return true;
+    }
+  }
+  return false;
+}
+
+// Distance from a point to a polyline of {x, z} points.
+export function distanceToPolyline(x, z, line) {
+  let best = Infinity;
+  for (let i = 0; i < line.length - 1; i++) {
+    const a = line[i];
+    const b = line[i + 1];
+    const dx = b.x - a.x;
+    const dz = b.z - a.z;
+    const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz)));
+    best = Math.min(best, Math.hypot(x - (a.x + dx * t), z - (a.z + dz * t)));
+  }
+  return best;
+}
 
 // Signed distance across the spine's axis, positive on the north side.
 export function spineSide(x, z) {
@@ -15,6 +132,18 @@ export function spineSide(x, z) {
   const dz = s.bz - s.az;
   return -(dx * (z - s.az) - dz * (x - s.ax)) / Math.hypot(dx, dz);
 }
+
+// The travel places resolved to world x/z.
+export function travelSites() {
+  return TRAVEL.waypoints.map((w) => {
+    let at;
+    if (w.city) at = landmarkSite(CITY_SITES.find((c) => c.id === w.city), w.landmark);
+    else at = resolvePoint(w);
+    return { id: w.id, name: w.name, x: at.x, z: at.z, radius: w.radius || TRAVEL.radius };
+  });
+}
+
+// --- the analytic heightfield -----------------------------------------------------------------
 
 export function createHeightSampler(seed = SEED) {
   const noise = createNoise(seed);
@@ -55,6 +184,7 @@ export function createHeightSampler(seed = SEED) {
     return { h: Math.max(h, 3.2), L };
   }
 
+  // Height and surface weights at one point. Returns a shared object: copy what you keep.
   function sample(x, z) {
     // Archipelago islands, coordinates warped so coastlines wander.
     const wx = x + noise.fbm(x * 0.0008, z * 0.0008, 4) * 240;
@@ -178,8 +308,10 @@ export function createHeightSampler(seed = SEED) {
   return { sample, noise, detail };
 }
 
+// --- sampled grids ----------------------------------------------------------------------------
+
 // One grid of samples over a square: heights plus the weights the colouring needs.
-function sampleLevel(sampler, cx, cz, size, N) {
+export function sampleLevel(sampler, cx, cz, size, N) {
   const stride = N + 1;
   const cell = size / N;
   const x0 = cx - size / 2;
@@ -209,7 +341,7 @@ function sampleLevel(sampler, cx, cz, size, N) {
 }
 
 // Height on a level's drawn triangles. Cells split along the 00-11 diagonal, like the mesh.
-function levelHeight(level, x, z) {
+export function levelHeight(level, x, z) {
   const gx = (x - level.x0) / level.cell;
   const gz = (z - level.z0) / level.cell;
   const N = level.N;
@@ -228,7 +360,8 @@ function levelHeight(level, x, z) {
   return h00 + (h11 - h01) * u + (h01 - h00) * v;
 }
 
-function levelSlope(level, ix, iz) {
+// Slope magnitude at a grid vertex, from central differences.
+export function levelSlope(level, ix, iz) {
   const N = level.N;
   const H = level.heights;
   const s = level.stride;
@@ -239,156 +372,99 @@ function levelSlope(level, ix, iz) {
   return Math.hypot((b - a) / (2 * level.cell), (d - c) / (2 * level.cell));
 }
 
-function tonesFromPalette() {
-  const t = {};
-  for (const k of ['deepWater', 'shallow', 'sand', 'grass', 'forest', 'paddy', 'rock', 'ash', 'snow', 'urban']) {
-    t[k] = new THREE.Color().setHex(PALETTE[k]);
-  }
-  t.mown = t.grass.clone().lerp(t.sand, 0.22);
-  t.paddyDark = t.paddy.clone().lerp(t.forest, 0.55);
-  return t;
-}
-
-// Vertex colour: water depth, beach, grass and forest, paddies, rock, ash, snow, city ground.
-function colourAt(level, ix, iz, x, z, sampler, tones, out) {
-  const i = iz * level.stride + ix;
-  const h = level.heights[i];
-  const slope = levelSlope(level, ix, iz);
-  const n = sampler.detail.fbm(x * 0.01, z * 0.01, 3);
-  const patch = sampler.noise.fbm(x * 0.0025 + 40, z * 0.0025 - 40, 4);
-  if (h < -0.6) {
-    out.copy(tones.deepWater).lerp(tones.shallow, smoothstep(-26, -0.6, h));
-  } else if (h < 4.6 && level.urban[i] < 0.5) {
-    out.copy(tones.sand).lerp(tones.grass, smoothstep(3.2, 4.6, h));
-  } else {
-    out.copy(tones.grass).lerp(tones.forest, smoothstep(-0.15, 0.25, patch) * (0.6 + 0.4 * level.mainland[i]));
-    out.lerp(tones.forest, smoothstep(60, 260, h) * level.mainland[i] * 0.7);
-    out.lerp(tones.rock, smoothstep(170, 300, h) * 0.8 * (1 - level.mainland[i] * 0.6));
-    out.lerp(tones.rock, smoothstep(0.42, 0.75, slope));
-    out.lerp(tones.ash, smoothstep(900, 1250, h) * 0.8);
-    const snowy = level.mainland[i] > 0.5 ? smoothstep(1300, 1420, h) : smoothstep(385, 430, h);
-    out.lerp(tones.snow, snowy * (1 - smoothstep(0.9, 1.3, slope)));
-    if (level.paddy[i] > 0) {
-      const band = Math.floor(h / 9) % 2 === 0 ? tones.paddy : tones.paddyDark;
-      out.lerp(band, level.paddy[i] * 0.85);
-    }
-  }
-  out.lerp(tones.ash, level.crater[i] * 0.9);
-  out.lerp(tones.urban, level.urban[i] * smoothstep(2.5, 4, h) * 0.8);
-  out.lerp(tones.mown, level.pad[i] * smoothstep(3, 6, h) * 0.85);
-  out.multiplyScalar(0.93 + 0.12 * n);
-  return out;
-}
-
-function buildLevelGeometry(level, sampler) {
-  const { N, stride, cell, x0, z0, heights } = level;
-  const positions = new Float32Array(stride * stride * 3);
-  const colors = new Float32Array(stride * stride * 3);
-  const tones = tonesFromPalette();
-  const c = new THREE.Color();
-  for (let iz = 0; iz <= N; iz++) {
-    for (let ix = 0; ix <= N; ix++) {
-      const i = iz * stride + ix;
-      const x = x0 + ix * cell;
-      const z = z0 + iz * cell;
-      positions[i * 3] = x;
-      positions[i * 3 + 1] = heights[i];
-      positions[i * 3 + 2] = z;
-      colourAt(level, ix, iz, x, z, sampler, tones, c);
-      colors[i * 3] = c.r;
-      colors[i * 3 + 1] = c.g;
-      colors[i * 3 + 2] = c.b;
-    }
-  }
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  return geometry;
-}
-
-// Triangle indices for a level, optionally skipping the cells inside a hole (the fine patch).
-function levelIndex(level, hole) {
-  const { N, stride } = level;
-  const index = [];
-  for (let iz = 0; iz < N; iz++) {
-    for (let ix = 0; ix < N; ix++) {
-      if (hole && ix >= hole.ix0 && ix < hole.ix1 && iz >= hole.iz0 && iz < hole.iz1) continue;
-      const i00 = iz * stride + ix;
-      const i10 = i00 + 1;
-      const i01 = i00 + stride;
-      const i11 = i01 + 1;
-      index.push(i00, i11, i10, i00, i01, i11);
-    }
-  }
-  return new THREE.BufferAttribute(new Uint32Array(index), 1);
-}
-
-export function createTerrain(scene, sampler, patchCentre) {
+// The ground: a coarse grid over the whole world and a fine patch that follows the active field.
+export function createGround(sampler, centre) {
   const coarse = sampleLevel(sampler, 0, 0, WORLD.size, WORLD.grid);
-  const coarseGeo = buildLevelGeometry(coarse, sampler);
-  const material = new THREE.MeshLambertMaterial({ vertexColors: true });
-  const coarseMesh = new THREE.Mesh(coarseGeo, material);
-  coarseMesh.receiveShadow = true;
-  coarseMesh.name = 'terrain-coarse';
-  scene.add(coarseMesh);
+  const ground = {
+    coarse,
+    fine: null,
+    revision: 0, // bumps whenever the fine patch moves
 
-  let fine = null;
-  let fineMesh = null;
-
-  // Move the fine patch: snap it to coarse grid lines, resample, pin its rim to the coarse surface.
-  function setPatch(x, z) {
-    const cc = coarse.cell;
-    const half = WORLD.patchSize / 2;
-    const cx = clamp(Math.round(x / cc) * cc, -WORLD.size / 2 + half, WORLD.size / 2 - half);
-    const cz = clamp(Math.round(z / cc) * cc, -WORLD.size / 2 + half, WORLD.size / 2 - half);
-    if (fine && fine.cx === cx && fine.cz === cz) return;
-    fine = sampleLevel(sampler, cx, cz, WORLD.patchSize, WORLD.patchGrid);
-    const N = fine.N;
-    for (let k = 0; k <= N; k++) {
-      for (const [ix, iz] of [[k, 0], [k, N], [0, k], [N, k]]) {
-        fine.heights[iz * fine.stride + ix] = levelHeight(coarse, fine.x0 + ix * fine.cell, fine.z0 + iz * fine.cell);
+    // Move the fine patch: snap it to coarse grid lines, resample, pin its rim to the coarse surface.
+    setPatch(x, z) {
+      const cc = coarse.cell;
+      const half = WORLD.patchSize / 2;
+      const cx = clamp(Math.round(x / cc) * cc, -WORLD.size / 2 + half, WORLD.size / 2 - half);
+      const cz = clamp(Math.round(z / cc) * cc, -WORLD.size / 2 + half, WORLD.size / 2 - half);
+      if (ground.fine && ground.fine.cx === cx && ground.fine.cz === cz) return false;
+      const fine = sampleLevel(sampler, cx, cz, WORLD.patchSize, WORLD.patchGrid);
+      const N = fine.N;
+      for (let k = 0; k <= N; k++) {
+        for (const [ix, iz] of [[k, 0], [k, N], [0, k], [N, k]]) {
+          fine.heights[iz * fine.stride + ix] = levelHeight(coarse, fine.x0 + ix * fine.cell, fine.z0 + iz * fine.cell);
+        }
       }
-    }
-    if (fineMesh) {
-      scene.remove(fineMesh);
-      fineMesh.geometry.dispose();
-    }
-    const geo = buildLevelGeometry(fine, sampler);
-    geo.setIndex(levelIndex(fine, null));
-    geo.computeVertexNormals();
-    geo.computeBoundingSphere();
-    fineMesh = new THREE.Mesh(geo, material);
-    fineMesh.receiveShadow = true;
-    fineMesh.name = 'terrain-fine';
-    scene.add(fineMesh);
+      ground.fine = fine;
+      ground.revision++;
+      return true;
+    },
 
-    const ix0 = Math.round((fine.x0 - coarse.x0) / cc);
-    const iz0 = Math.round((fine.z0 - coarse.z0) / cc);
-    const span = Math.round(WORLD.patchSize / cc);
-    coarseGeo.setIndex(levelIndex(coarse, { ix0, iz0, ix1: ix0 + span, iz1: iz0 + span }));
-    coarseGeo.computeVertexNormals();
-    coarseGeo.computeBoundingSphere();
-  }
-  setPatch(patchCentre.x, patchCentre.z);
+    inPatch(x, z) {
+      const f = ground.fine;
+      return !!f && x > f.x0 && x < f.x0 + f.size && z > f.z0 && z < f.z0 + f.size;
+    },
 
-  function inPatch(x, z) {
-    return fine && x > fine.x0 && x < fine.x0 + fine.size && z > fine.z0 && z < fine.z0 + fine.size;
-  }
+    heightAt(x, z) {
+      return ground.inPatch(x, z) ? levelHeight(ground.fine, x, z) : levelHeight(coarse, x, z);
+    },
 
-  function heightAt(x, z) {
-    return inPatch(x, z) ? levelHeight(fine, x, z) : levelHeight(coarse, x, z);
-  }
-
-  return {
-    heightAt,
-    setPatch,
-    inPatch,
-    patch: () => fine,
     // Weights for decoration at a point (forest, city edges), straight from the sampler.
     weightsAt: (x, z) => ({ ...sampler.sample(x, z) }),
+
     slopeAt(x, z) {
       const d = 6;
-      return Math.hypot((heightAt(x + d, z) - heightAt(x - d, z)) / (2 * d), (heightAt(x, z + d) - heightAt(x, z - d)) / (2 * d));
+      const h = ground.heightAt;
+      return Math.hypot((h(x + d, z) - h(x - d, z)) / (2 * d), (h(x, z + d) - h(x, z - d)) / (2 * d));
+    },
+  };
+  ground.setPatch(centre.x, centre.z);
+  return ground;
+}
+
+// --- the world the simulation asks --------------------------------------------------------------
+
+export function createWorldModel(fieldId, seed = SEED) {
+  let field = airfieldById(fieldId);
+  const sampler = createHeightSampler(seed);
+  const ground = createGround(sampler, mainRunway(field));
+  const heightAt = ground.heightAt;
+  const course = createCourse(heightAt);
+  const allRunways = AIRFIELDS.flatMap((f) => f.runways);
+
+  return {
+    sampler,
+    ground,
+    course,
+    heightAt,
+    spineSide,
+    // What a wheel or the camera would rest on: terrain, or the sea surface over water.
+    groundHeight(x, z) {
+      return Math.max(heightAt(x, z), WORLD.seaLevel);
+    },
+    surfaceAt(x, z) {
+      for (const r of allRunways) if (r.contains(x, z)) return 'runway';
+      if (heightAt(x, z) < WORLD.seaLevel + 0.05) return 'water';
+      return 'ground';
+    },
+    runwayAt(x, z) {
+      return allRunways.find((r) => r.contains(x, z)) || null;
+    },
+    get field() {
+      return field;
+    },
+    get runway() {
+      return mainRunway(field);
+    },
+    get sortie() {
+      return SORTIES[field.sortie];
+    },
+    // Make a field active: fine ground around it, and its sortie's gates sized to the aircraft.
+    setActiveField(id, span) {
+      field = airfieldById(id);
+      const rw = mainRunway(field);
+      ground.setPatch(rw.x, rw.z);
+      const out = rw.toWorld(rw.halfLength + 2500, 0);
+      course.build(SORTIES[field.sortie], rw, span, new Vec3(out.x, rw.elevation + 400, out.z));
     },
   };
 }

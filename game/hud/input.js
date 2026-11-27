@@ -1,12 +1,13 @@
 // Keyboard and mouse. Flight keys become smoothed control axes and a throttle lever; walk mode
 // reuses WASD for movement with pointer-locked mouse look; one-shot keys queue actions.
-// WASD/arrows pitch and roll, Q/E yaw, Shift/Ctrl (or +/-) throttle, Space brake, B parking
-// brake, G gear, R reset, M mute, P pause, C camera, X crouch, Enter/arrows in the hangar.
+// WASD/arrows pitch and roll, Q/E yaw, Shift/Ctrl (or +/-) throttle, Space brake on the ground and
+// gun trigger in the air, F missile, B parking brake, G gear, R reset, M mute, P pause, C camera,
+// X crouch, Enter/arrows/Tab in the hangar.
 const ACTIONS = {
   KeyG: 'gear', KeyR: 'reset', KeyM: 'mute', KeyP: 'pause', KeyC: 'camera', KeyB: 'parkingBrake',
   Enter: 'confirm', Escape: 'back', KeyH: 'help',
 };
-const HANGAR_KEYS = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', KeyA: 'left', KeyD: 'right', KeyW: 'up', KeyS: 'down' };
+const HANGAR_KEYS = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', KeyA: 'left', KeyD: 'right', KeyW: 'up', KeyS: 'down', Tab: 'mode' };
 const BLOCK = new Set(['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab']);
 
 export function createInput(target = window) {
@@ -72,6 +73,8 @@ export function createInput(target = window) {
         yaw: state.yaw,
         throttle: state.throttle,
         brake: state.parkingBrake || held.has('Space'),
+        gun: flying && held.has('Space'),
+        missile: flying && held.has('KeyF'),
       };
     },
     // Walk-mode movement and the mouse look accumulated since the last call.

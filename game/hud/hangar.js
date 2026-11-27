@@ -1,28 +1,42 @@
-// The hangar: the pre-sortie screen that picks the airframe and the field. A DOM overlay over
-// the 3D view, where the selected aircraft turns on its stand. Fields whose main runway is shorter
-// than the airframe needs are shown but cannot be picked.
-import { FLEET, FLEET_ORDER, UNITS } from './config.js';
-import { AIRFIELDS } from './geography.js';
+// The hangar: the pre-flight screen that picks the mode, the airframe and the field. A DOM overlay
+// over the 3D view, where the selected aircraft turns on its stand. Fields whose main runway is
+// shorter than the airframe needs are shown but cannot be picked.
+import { FLEET, FLEET_ORDER, MODES, UNITS } from '../core/config.js';
+import { AIRFIELDS } from '../core/world.js';
 
 export function createHangar(root, { onChange, onStart }) {
-  const state = { aircraft: FLEET_ORDER.indexOf('rajawali'), field: AIRFIELDS.findIndex((f) => f.id === 'jakarta') };
+  const state = { aircraft: FLEET_ORDER.indexOf('rajawali'), field: AIRFIELDS.findIndex((f) => f.id === 'jakarta'), mode: 0 };
   root.innerHTML = '';
 
   const title = document.createElement('div');
   title.className = 'hg-title';
-  title.innerHTML = '<b>SKYWARD VECTOR</b><span>hangar · choose your airframe and field</span>';
+  title.innerHTML = '<b>SKYWARD VECTOR</b><span>hangar · choose a mode, an airframe and a field</span>';
+  const modes = document.createElement('div');
+  modes.className = 'hg-modes';
   const cards = document.createElement('div');
   cards.className = 'hg-cards';
   const fields = document.createElement('div');
   fields.className = 'hg-fields';
   const go = document.createElement('div');
   go.className = 'hg-go';
-  root.append(title, cards, fields, go);
+  root.append(title, modes, cards, fields, go);
 
   const spec = () => FLEET[FLEET_ORDER[state.aircraft]];
   const fieldOk = (f) => f.runways[0].length >= spec().flight.minRunway;
 
   function render() {
+    modes.innerHTML = '';
+    MODES.forEach((m, i) => {
+      const b = document.createElement('button');
+      b.className = `hg-mode${i === state.mode ? ' on' : ''}`;
+      b.innerHTML = `<b>${m.name}</b><span>${m.blurb}</span>`;
+      b.onclick = () => {
+        state.mode = i;
+        render();
+        onChange(FLEET_ORDER[state.aircraft], AIRFIELDS[state.field].id, MODES[state.mode].id);
+      };
+      modes.append(b);
+    });
     cards.innerHTML = '';
     FLEET_ORDER.forEach((id, i) => {
       const s = FLEET[id];
@@ -45,7 +59,7 @@ export function createHangar(root, { onChange, onStart }) {
       row.onclick = () => ok && select(state.aircraft, i);
       fields.append(row);
     });
-    go.textContent = `ENTER · FLY THE ${spec().name.toUpperCase()} FROM ${AIRFIELDS[state.field].name.toUpperCase()}   ·   ←/→ AIRCRAFT   ↑/↓ FIELD`;
+    go.textContent = `ENTER · ${MODES[state.mode].name.toUpperCase()} IN THE ${spec().name.toUpperCase()} FROM ${AIRFIELDS[state.field].name.toUpperCase()}   ·   TAB MODE   ←/→ AIRCRAFT   ↑/↓ FIELD`;
   }
 
   function select(aircraft, field) {
@@ -54,7 +68,7 @@ export function createHangar(root, { onChange, onStart }) {
     if (!fieldOk(AIRFIELDS[field])) field = AIRFIELDS.findIndex(fieldOk);
     state.field = (field + AIRFIELDS.length) % AIRFIELDS.length;
     render();
-    onChange(FLEET_ORDER[state.aircraft], AIRFIELDS[state.field].id);
+    onChange(FLEET_ORDER[state.aircraft], AIRFIELDS[state.field].id, MODES[state.mode].id);
   }
 
   go.onclick = () => onStart();
@@ -65,13 +79,18 @@ export function createHangar(root, { onChange, onStart }) {
     show(v) {
       root.style.display = v ? 'block' : 'none';
     },
-    set(aircraftId, fieldId) {
+    set(aircraftId, fieldId, modeId = MODES[state.mode].id) {
       state.aircraft = FLEET_ORDER.indexOf(aircraftId);
       state.field = AIRFIELDS.findIndex((f) => f.id === fieldId);
+      state.mode = Math.max(0, MODES.findIndex((m) => m.id === modeId));
       render();
     },
     action(a) {
-      if (a === 'left') select(state.aircraft - 1, state.field);
+      if (a === 'mode') {
+        state.mode = (state.mode + 1) % MODES.length;
+        render();
+        onChange(FLEET_ORDER[state.aircraft], AIRFIELDS[state.field].id, MODES[state.mode].id);
+      } else if (a === 'left') select(state.aircraft - 1, state.field);
       else if (a === 'right') select(state.aircraft + 1, state.field);
       else if (a === 'up' || a === 'down') {
         let i = state.field;
