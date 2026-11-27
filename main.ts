@@ -1,116 +1,146 @@
-// Skyward Vector's hand-in program (Node 22, standard library only).
-//
-// The game is this directory's game/ folder: plain static files a desktop browser loads offline,
-// with three.js vendored as a minified build under game/vendor/. This program hands the entry in:
-// it checks the input is worth handing over, copies game/ and screenshots/ beside this file to the
-// output directory, and writes dossier.json — the summary the judge reads — with the vendored
-// make.fun library.
-//
-// The starter this repository began from copied whatever it found. That is the wrong default for a
-// hand-in: a missing index.html, two screenshots or a 900 KiB PNG would be copied, sealed and only
-// then refused by the scorer, with the reason arriving as a gate row instead of as a sentence here.
-// So every condition the gate checks on the way in is checked before anything is written, and the
-// program says what is wrong in the words of the person who has to fix it.
-//
-// Serve it locally with `node serve.ts`, then open http://localhost:8080.
-// Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:
-//   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
+// Skyward Vector's hand-in program: checks game/ and screenshots/ against the bounty's caps, copies them into
+// the output directory and writes the dossier the scorer recomputes from them. Node 22, standard library only,
+// run as-is with `node main.ts`.
 
-import { cpSync, existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, lstatSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildDossier } from './vendor/makefun-game.ts';
 
-const here = fileURLToPath(new URL('.', import.meta.url));
-const out = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
+// The caps the scorer's gate.json passes to buildDossier. Keeping them here, in one place, means this program
+// refuses exactly what the scorer would refuse instead of handing in something it will reject.
+const TEXT_MAX_BYTES = 163840;
+const GAME_MAX_FILES = 993;
+const GAME_MAX_BYTES = 50331648;
+const INDEX_HTML_MAX_BYTES = 1048576;
+const SCREENSHOTS_MIN = 3;
+const SCREENSHOTS_MAX = 4;
+const SCREENSHOT_MAX_BYTES = 262144;
+const IMAGE_EXTENSIONS = ['.jpg', '.jpeg', '.png'];
 
-// The scorer's own caps (reference/gate.json). text_max_bytes shapes the dossier's bytes; the rest
-// are the conditions the scorer refuses an entry for, so they are checked here instead.
-const CAPS = {
-  text_max_bytes: 163840,
-  screenshots: { max: 4, max_bytes: 262144 },
-  game_max_files: 993,
-  game_max_bytes: 50331648,
-  game_path_max_bytes: 1000,
-};
+// The repository root is wherever this file lives, so the program works from any working directory.
+const root = fileURLToPath(new URL('.', import.meta.url));
+const gameDir = join(root, 'game');
+const shotsDir = join(root, 'screenshots');
+const outDir = process.env.MAKEFUN_OUTPUT_DIR || '/output';
 
-// The gate wants three or four images, the first by name is the cover, and a name may hold only
-// letters, digits, dot, underscore and hyphen. Anything else is not a screenshot the scorer keeps.
-const IMAGE = /\.(png|jpe?g)$/i;
+/** A refusal: one line for the person running the program, no stack trace. */
+class EntryError extends Error {}
 
-function fail(problems: string[]): never {
-  for (const p of problems) console.error(`main.ts: ${p}`);
-  console.error('main.ts: nothing was written; fix the above and run it again.');
-  process.exit(1);
+/** lstat that returns null for a missing path rather than throwing. */
+function statOrNull(path: string) {
+  try {
+    return lstatSync(path);
+  } catch {
+    return null;
+  }
 }
 
-// Count what is actually in game/, the way the gate counts it: files and directories together, and
-// bytes over the files alone. A directory the game does not need is still an entry the gate counts.
-function measure(dir: string): { entries: number; bytes: number } {
-  let entries = 0;
+/** Every file and directory under `dir`, counted alike, and the files' bytes summed. */
+function measureTree(dir: string): { count: number; bytes: number } {
+  let count = 0;
   let bytes = 0;
-  for (const name of readdirSync(dir, { withFileTypes: true })) {
-    const path = join(dir, name.name);
-    entries += 1;
-    if (name.isDirectory()) {
-      const inner = measure(path);
-      entries += inner.entries;
-      bytes += inner.bytes;
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name);
+    count++;
+    if (entry.isDirectory()) {
+      const sub = measureTree(path);
+      count += sub.count;
+      bytes += sub.bytes;
     } else {
-      bytes += statSync(path).size;
+      bytes += lstatSync(path).size;
     }
   }
-  return { entries, bytes };
+  return { count, bytes };
 }
 
-const gameDir = join(here, 'game');
-const shotDir = join(here, 'screenshots');
-const problems: string[] = [];
+function validateGame(): { count: number; bytes: number } {
+  // Without game/ there is nothing to play; the scorer loads the game from here and nowhere else.
+  const gameStat = statOrNull(gameDir);
+  if (gameStat === null || !gameStat.isDirectory()) throw new EntryError('game/ is missing or not a directory');
 
-if (!existsSync(join(gameDir, 'index.html'))) {
-  problems.push('game/index.html is missing: the game is the static files under game/, and index.html is the page that opens.');
-}
-if (!existsSync(shotDir)) {
-  problems.push('screenshots/ is missing: the judge sees this entry mostly through three or four real renders of its own code.');
-}
-
-const shots = existsSync(shotDir)
-  ? readdirSync(shotDir)
-      .filter((n) => !n.startsWith('.') && IMAGE.test(n))
-      .sort()
-  : [];
-
-if (shots.length < 3 || shots.length > CAPS.screenshots.max) {
-  problems.push(`screenshots/ holds ${shots.length} image(s): it needs 3 or 4, the first by name being the cover.`);
-}
-
-for (const name of shots) {
-  const size = statSync(join(shotDir, name)).size;
-  if (size > CAPS.screenshots.max_bytes) {
-    problems.push(`screenshots/${name} is ${Math.round(size / 1024)} KiB: the cap is ${CAPS.screenshots.max_bytes / 1024} KiB.`);
+  // The grader caps the whole output at 1000 entries; game/ gets 993 so game/ itself, screenshots/ with its
+  // up to 4 images and dossier.json still fit alongside it.
+  const tree = measureTree(gameDir);
+  if (tree.count > GAME_MAX_FILES) {
+    throw new EntryError(`game_max_files: game/ holds ${tree.count} files and directories, over the limit of ${GAME_MAX_FILES}`);
   }
+  // The platform stores and serves game/ as-is; past 48 MiB the entry is refused outright.
+  if (tree.bytes > GAME_MAX_BYTES) {
+    throw new EntryError(`game_max_bytes: game/ holds ${tree.bytes} bytes of files, over the limit of ${GAME_MAX_BYTES}`);
+  }
+
+  // index.html is the page the browser opens and the first source the dossier shows; buildDossier refuses one
+  // over 1 MiB, so catch it here with a clearer message.
+  const indexStat = statOrNull(join(gameDir, 'index.html'));
+  if (indexStat === null || !indexStat.isFile()) throw new EntryError('game/index.html is missing or not a regular file');
+  if (indexStat.size > INDEX_HTML_MAX_BYTES) {
+    throw new EntryError(`index_html_max_bytes: game/index.html is ${indexStat.size} bytes, over the limit of ${INDEX_HTML_MAX_BYTES}`);
+  }
+  return tree;
 }
 
-const game = existsSync(gameDir) ? measure(gameDir) : { entries: 0, bytes: 0 };
-if (game.entries > CAPS.game_max_files) {
-  problems.push(`game/ holds ${game.entries} files and directories: the cap is ${CAPS.game_max_files}.`);
+function validateScreenshots(): string[] {
+  // The listing shows these renders, the first by name as the cover; an entry without them cannot be listed.
+  const shotsStat = statOrNull(shotsDir);
+  if (shotsStat === null || !shotsStat.isDirectory()) throw new EntryError('screenshots/ is missing or not a directory');
+
+  // buildDossier skips dot files and embeds every other regular file as an image, so anything that is not a
+  // PNG or JPEG here would be refused there; name it now instead.
+  const names = readdirSync(shotsDir, { withFileTypes: true })
+    .filter((e) => !e.name.startsWith('.'))
+    .map((e) => e.name)
+    .sort();
+  for (const name of names) {
+    const stat = lstatSync(join(shotsDir, name));
+    if (!stat.isFile()) throw new EntryError(`screenshots/${name} is not a regular file`);
+    const lower = name.toLowerCase();
+    if (!IMAGE_EXTENSIONS.some((ext) => lower.endsWith(ext))) {
+      throw new EntryError(`screenshots/${name} is not a .jpg, .jpeg or .png image`);
+    }
+    // Each image is base64'd into the dossier, which has its own size budget; the gate caps each at 256 KiB.
+    if (stat.size > SCREENSHOT_MAX_BYTES) {
+      throw new EntryError(`screenshots.max_bytes: screenshots/${name} is ${stat.size} bytes, over the limit of ${SCREENSHOT_MAX_BYTES}`);
+    }
+  }
+
+  // The bounty asks for 3 or 4 renders: fewer cannot show the game, more would push /output past its 1000 entries.
+  if (names.length < SCREENSHOTS_MIN || names.length > SCREENSHOTS_MAX) {
+    throw new EntryError(`screenshots.max: screenshots/ holds ${names.length} images, not ${SCREENSHOTS_MIN} or ${SCREENSHOTS_MAX}`);
+  }
+  return names;
 }
-if (game.bytes > CAPS.game_max_bytes) {
-  problems.push(`game/ is ${(game.bytes / 1048576).toFixed(1)} MiB: the cap is ${CAPS.game_max_bytes / 1048576} MiB.`);
+
+function main(): void {
+  const game = validateGame();
+  const shots = validateScreenshots();
+
+  // Clear only what this program writes, so a stale file from an earlier run cannot slip into the dossier.
+  mkdirSync(outDir, { recursive: true });
+  rmSync(join(outDir, 'game'), { recursive: true, force: true });
+  rmSync(join(outDir, 'screenshots'), { recursive: true, force: true });
+  cpSync(gameDir, join(outDir, 'game'), { recursive: true });
+  cpSync(shotsDir, join(outDir, 'screenshots'), { recursive: true });
+
+  // Built from the copies, not the sources: the scorer recomputes the dossier from what lands in the output.
+  const dossier = buildDossier(outDir, {
+    text_max_bytes: TEXT_MAX_BYTES,
+    screenshots: { max: SCREENSHOTS_MAX, max_bytes: SCREENSHOT_MAX_BYTES },
+    game_max_files: GAME_MAX_FILES,
+    game_max_bytes: GAME_MAX_BYTES,
+  });
+  writeFileSync(join(outDir, 'dossier.json'), dossier);
+
+  console.log(`game/: ${game.count} files and directories, ${game.bytes} bytes`);
+  console.log(`screenshots/: ${shots.length} images`);
+  console.log(`dossier.json: ${dossier.byteLength} bytes, written to ${outDir}`);
 }
 
-if (problems.length) fail(problems);
-
-mkdirSync(out, { recursive: true });
-cpSync(gameDir, join(out, 'game'), { recursive: true });
-mkdirSync(join(out, 'screenshots'), { recursive: true });
-cpSync(shotDir, join(out, 'screenshots'), { recursive: true });
-
-writeFileSync(join(out, 'dossier.json'), buildDossier(out, CAPS));
-
-// Say what was handed over, so the log of a run answers what the output holds without opening it.
-const dossier = statSync(join(out, 'dossier.json')).size;
-console.log(`main.ts: wrote ${out}`);
-console.log(`main.ts: game/ ${game.entries} files and directories, ${(game.bytes / 1048576).toFixed(2)} MiB`);
-console.log(`main.ts: screenshots ${shots.join(', ')}`);
-console.log(`main.ts: dossier.json ${(dossier / 1024).toFixed(0)} KiB`);
+try {
+  main();
+} catch (err) {
+  // One line, whatever failed: our own refusals, buildDossier's DossierError, or a filesystem error.
+  const message = err instanceof Error ? err.message : String(err);
+  console.error(`main.ts: ${message}`);
+  process.exit(1);
+}
